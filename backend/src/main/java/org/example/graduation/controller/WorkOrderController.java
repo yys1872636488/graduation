@@ -6,6 +6,7 @@ import org.example.graduation.common.Result;
 import org.example.graduation.dto.FinishedBatchCreateDTO;
 import org.example.graduation.dto.FinishedInspectionDTO;
 import org.example.graduation.dto.MaterialIssueCreateDTO;
+import org.example.graduation.dto.MaterialReturnDTO;
 import org.example.graduation.dto.ProductionProgressDTO;
 import org.example.graduation.dto.QualityDispositionDTO;
 import org.example.graduation.dto.WorkOrderCancelDTO;
@@ -41,6 +42,12 @@ public class WorkOrderController {
     @PreAuthorize("hasAuthority('production:order:create')")
     public Result<?> create(@Valid @RequestBody WorkOrderSaveDTO dto) {
         return Result.success(workOrderService.create(dto));
+    }
+
+    @PutMapping("/work-orders/{id}")
+    @PreAuthorize("hasAuthority('production:order:create')")
+    public Result<?> update(@PathVariable Long id, @Valid @RequestBody WorkOrderSaveDTO dto) {
+        return Result.success(workOrderService.update(id, dto));
     }
 
     @PostMapping("/work-orders/{id}/start")
@@ -80,11 +87,26 @@ public class WorkOrderController {
         return Result.success(workOrderService.listIssues(page, size, keyword, workOrderId));
     }
 
+    @PostMapping("/material-issues/{id}/return")
+    @PreAuthorize("hasAuthority('production:issue-material')")
+    public Result<?> returnIssue(@PathVariable Long id,
+                                 @Valid @RequestBody MaterialReturnDTO dto) {
+        return Result.success(workOrderService.returnIssue(id, dto));
+    }
+
     @PostMapping("/work-orders/{id}/progress")
     @PreAuthorize("hasAuthority('production:order:report')")
     public Result<?> addProgress(@PathVariable Long id,
                                  @Valid @RequestBody ProductionProgressDTO dto) {
         return Result.success(workOrderService.addProgress(id, dto));
+    }
+
+    @PostMapping("/work-orders/{id}/progress/{progressId}/void")
+    @PreAuthorize("hasAuthority('production:order:report')")
+    public Result<?> voidProgress(@PathVariable Long id, @PathVariable Long progressId,
+                                  @RequestBody(required = false) WorkOrderCancelDTO dto) {
+        workOrderService.voidProgress(id, progressId, dto == null ? null : dto.getReason());
+        return Result.success();
     }
 
     @PostMapping("/work-orders/{id}/finished-inspections")

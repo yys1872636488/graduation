@@ -28,6 +28,8 @@ public class ArrivalVO {
     private String unit;
     private LocalDate arrivalDate;
     private String supplierBatchNo;
+    private String status;
+    private String cancelReason;
     private Long batchId;
     private String batchNo;
     private String remark;

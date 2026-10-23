@@ -15,6 +15,10 @@ public final class ProcurementStatus {
     public static final String COMPLETED = "COMPLETED";
     public static final String CANCELLED = "CANCELLED";
 
+    // 到货登记状态
+    public static final String ARRIVAL_RECEIVED = "RECEIVED";
+    public static final String ARRIVAL_CANCELLED = "CANCELLED";
+
     // 原材料批次检验状态
     public static final String PENDING_INSPECTION = "PENDING_INSPECTION";
     public static final String INSPECTING = "INSPECTING";

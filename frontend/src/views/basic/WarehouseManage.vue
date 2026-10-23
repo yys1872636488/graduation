@@ -16,12 +16,12 @@
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
         <el-table-column prop="warehouseCode" label="编号" width="150"/>
-        <el-table-column prop="name" label="名称" width="200"/>
-        <el-table-column prop="location" label="位置" min-width="250" show-overflow-tooltip/>
-        <el-table-column prop="status" label="状态" width="80"><template #default="{row}"><el-tag :type="row.status===1?'success':'info'" size="small">{{row.status===1?'正常':'停用'}}</el-tag></template></el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="165"/>
-        <el-table-column prop="updatedAt" label="更新时间" width="165"/>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column prop="name" label="名称" width="180"/>
+        <el-table-column prop="location" label="位置" min-width="200" show-overflow-tooltip/>
+        <el-table-column prop="status" label="状态" width="80" align="center"><template #default="{row}"><el-tag :type="row.status===1?'success':'info'" size="small">{{row.status===1?'正常':'停用'}}</el-tag></template></el-table-column>
+        <el-table-column prop="createdAt" label="创建时间" width="160" align="center"/>
+        <el-table-column prop="updatedAt" label="更新时间" width="160" align="center"/>
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{row}"><el-button type="primary" link @click="open(row)" v-if="has('warehouse:write')">编辑</el-button><el-button link :type="row.status===1?'warning':'success'" @click="toggle(row)">{{row.status===1?'停用':'启用'}}</el-button></template>
         </el-table-column>
       </el-table>

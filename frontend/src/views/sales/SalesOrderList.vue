@@ -21,14 +21,15 @@
       <el-table :data="data" v-loading="loading" stripe>
         <el-table-column prop="orderNo" label="订单号" width="180"/>
         <el-table-column prop="customerName" label="客户" min-width="140" show-overflow-tooltip/>
-        <el-table-column prop="orderDate" label="下单日期" width="110"/>
+        <el-table-column prop="orderDate" label="下单日期" width="110" align="center"/>
         <el-table-column prop="itemCount" label="明细" width="70" align="center"/>
         <el-table-column label="金额" width="110" align="right"><template #default="{row}">{{ money(row.totalAmount) }}</template></el-table-column>
-        <el-table-column label="状态" width="100"><template #default="{row}"><el-tag :type="statusMeta(row.status).type" size="small">{{ statusMeta(row.status).label }}</el-tag></template></el-table-column>
+        <el-table-column label="状态" width="100" align="center"><template #default="{row}"><el-tag :type="statusMeta(row.status).type" size="small">{{ statusMeta(row.status).label }}</el-tag></template></el-table-column>
         <el-table-column prop="createdAt" label="创建时间" width="165"/>
-        <el-table-column label="操作" width="140" fixed="right">
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{row}">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
+            <el-button v-if="row.status==='PENDING_SHIPMENT' && has('sales:edit')" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.status==='PENDING_SHIPMENT' && has('sales:edit')" link type="danger" @click="cancelOrder(row)">取消</el-button>
           </template>
         </el-table-column>
@@ -39,7 +40,7 @@
       </div>
     </div>
 
-    <el-dialog v-model="formVisible" title="新增销售订单" width="780px" @closed="resetForm">
+    <el-dialog v-model="formVisible" :title="editId ? '编辑销售订单' : '新增销售订单'" width="780px" @closed="resetForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-row :gutter="16">
           <el-col :span="12">
@@ -105,7 +106,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { SALES_ORDER_STATUS } from '@/utils/constants'
-import { listSalesOrders, getSalesOrder, createSalesOrder, cancelSalesOrder } from '@/api/sales'
+import { listSalesOrders, getSalesOrder, createSalesOrder, updateSalesOrder, cancelSalesOrder } from '@/api/sales'
 import { listSkus } from '@/api/sku'
 
 const userStore = useUserStore()
@@ -118,6 +119,7 @@ const skus = ref([])
 const formVisible = ref(false), formRef = ref(null)
 const detailVisible = ref(false), detail = ref(null)
 const form = reactive({ customerName: '', orderDate: '', remark: '', items: [] })
+const editId = ref(null)
 const rules = {
   customerName: [{ required: true, message: '请输入客户名称', trigger: 'blur' }],
   orderDate: [{ required: true, message: '请选择下单日期', trigger: 'change' }],
@@ -142,20 +144,44 @@ async function fetchSkus() {
   skus.value = r.data.records || []
 }
 function resetForm() {
+  editId.value = null
   form.customerName = ''; form.orderDate = today(); form.remark = ''; form.items = []
   formRef.value?.clearValidate()
 }
 function addItem() { form.items.push({ skuId: null, quantity: 1, unitPrice: null, remark: '' }) }
 function removeItem(index) { form.items.splice(index, 1) }
 async function openCreate() { await fetchSkus(); resetForm(); addItem(); formVisible.value = true }
+async function openEdit(row) {
+  await fetchSkus()
+  const r = await getSalesOrder(row.id)
+  const detail = r.data
+  editId.value = row.id
+  form.customerName = detail.customerName
+  form.orderDate = detail.orderDate
+  form.remark = detail.remark || ''
+  form.items = (detail.items || []).map(item => ({
+    skuId: item.skuId,
+    quantity: Number(item.quantity),
+    unitPrice: item.unitPrice,
+    remark: item.remark || '',
+  }))
+  formVisible.value = true
+}
 async function save() {
   if (!await formRef.value.validate().catch(() => false)) return
   if (!form.items.length) { ElMessage.warning('请至少添加一条订单明细'); return }
   if (form.items.some(item => !item.skuId || !item.quantity)) { ElMessage.warning('请完善订单明细'); return }
   saving.value = true
   try {
-    await createSalesOrder({ ...form, items: form.items.map(item => ({ ...item, unitPrice: item.unitPrice })) })
-    ElMessage.success('销售订单已创建'); formVisible.value = false; fetch()
+    const payload = { ...form, items: form.items.map(item => ({ ...item, unitPrice: item.unitPrice })) }
+    if (editId.value) {
+      await updateSalesOrder(editId.value, payload)
+      ElMessage.success('销售订单已更新')
+    } else {
+      await createSalesOrder(payload)
+      ElMessage.success('销售订单已创建')
+    }
+    formVisible.value = false; fetch()
   } finally { saving.value = false }
 }
 async function openDetail(row) {

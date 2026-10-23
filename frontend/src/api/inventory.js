@@ -15,3 +15,6 @@ export function materialInbound(data) {
 export function finishedInbound(data) {
   return request.post('/inventory/finished-inbound', data)
 }
+export function adjustInventory(data) {
+  return request.post('/inventory/adjust', data)
+}

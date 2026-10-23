@@ -17,16 +17,16 @@
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
         <el-table-column prop="materialCode" label="编号" width="150"/>
-        <el-table-column prop="name" label="名称" width="160"/>
+        <el-table-column prop="name" label="名称" width="150"/>
         <el-table-column prop="category" label="类别" width="90"/>
-        <el-table-column prop="specification" label="规格" width="130"/>
-        <el-table-column prop="color" label="颜色" width="80"/>
-        <el-table-column prop="unit" label="单位" width="70"/>
-        <el-table-column label="默认供应商" min-width="150" show-overflow-tooltip><template #default="{row}">{{ getSupplier(row.defaultSupplierId) }}</template></el-table-column>
-        <el-table-column prop="status" label="状态" width="80"><template #default="{row}"><el-tag :type="row.status===1?'success':'info'" size="small">{{row.status===1?'正常':'停用'}}</el-tag></template></el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="165"/>
-        <el-table-column prop="updatedAt" label="更新时间" width="165"/>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column prop="specification" label="规格" width="120"/>
+        <el-table-column prop="color" label="颜色" width="75" align="center"/>
+        <el-table-column prop="unit" label="单位" width="65" align="center"/>
+        <el-table-column label="默认供应商" min-width="130" show-overflow-tooltip><template #default="{row}">{{ getSupplier(row.defaultSupplierId) }}</template></el-table-column>
+        <el-table-column prop="status" label="状态" width="80" align="center"><template #default="{row}"><el-tag :type="row.status===1?'success':'info'" size="small">{{row.status===1?'正常':'停用'}}</el-tag></template></el-table-column>
+        <el-table-column prop="createdAt" label="创建时间" width="160" align="center"/>
+        <el-table-column prop="updatedAt" label="更新时间" width="160" align="center"/>
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{row}"><el-button type="primary" link @click="open(row)" v-if="has('material:write')">编辑</el-button><el-button link :type="row.status===1?'warning':'success'" @click="toggle(row)">{{row.status===1?'停用':'启用'}}</el-button></template>
         </el-table-column>
       </el-table>

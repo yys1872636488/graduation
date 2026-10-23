@@ -25,22 +25,21 @@
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
         <el-table-column prop="orderNo" label="采购订单号" width="170"/>
-        <el-table-column prop="supplierName" label="供应商" min-width="150" show-overflow-tooltip/>
-        <el-table-column prop="orderDate" label="下单日期" width="110"/>
-        <el-table-column label="预计到货" width="110">
+        <el-table-column prop="supplierName" label="供应商" min-width="180" show-overflow-tooltip/>
+        <el-table-column prop="orderDate" label="下单日期" width="110" align="center"/>
+        <el-table-column label="预计到货" width="110" align="center">
           <template #default="{ row }">{{ row.expectedDate || '—' }}</template>
         </el-table-column>
         <el-table-column prop="itemCount" label="明细" width="70" align="center"/>
         <el-table-column label="金额" width="110" align="right">
           <template #default="{ row }">{{ formatAmount(row.totalAmount) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="statusMeta(row.status).type" size="small">{{ statusMeta(row.status).label }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="165"/>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
             <el-button v-if="row.status === 'DRAFT' && has('purchase:edit')" link type="primary" @click="openEdit(row)">编辑</el-button>

@@ -33,20 +33,20 @@
           <template #default="{ row }">{{ row.materialCode }} {{ row.materialName }}</template>
         </el-table-column>
         <el-table-column prop="supplierName" label="供应商" min-width="140" show-overflow-tooltip/>
-        <el-table-column label="质检结论" width="100">
+        <el-table-column label="质检结论" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="statusMeta(row.conclusion).type" size="small">
               {{ statusMeta(row.conclusion).label }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="处理方式" width="100">
+        <el-table-column label="处理方式" width="100" align="center">
           <template #default="{ row }">{{ dispositionLabel(row.disposition) }}</template>
         </el-table-column>
         <el-table-column prop="reviewerName" label="复核人" width="110">
           <template #default="{ row }">{{ row.reviewerName || '—' }}</template>
         </el-table-column>
-        <el-table-column prop="reviewTime" label="复核时间" width="165"/>
+        <el-table-column prop="reviewTime" label="复核时间" width="165" align="center"/>
         <el-table-column label="操作" width="80" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>

@@ -21,10 +21,10 @@
             <el-table-column label="已检/待检" width="110" align="right">
               <template #default="{row}">{{ row.inspectedQuantity ?? 0 }} / {{ row.uninspectedQuantity ?? 0 }}</template>
             </el-table-column>
-            <el-table-column label="状态" width="110">
+            <el-table-column label="状态" width="110" align="center">
               <template #default="{row}"><el-tag :type="woMeta(row.status).type" size="small">{{ woMeta(row.status).label }}</el-tag></template>
             </el-table-column>
-            <el-table-column prop="expectedEndDate" label="预计完成" width="110"/>
+            <el-table-column prop="expectedEndDate" label="预计完成" width="110" align="center"/>
             <el-table-column label="操作" width="100" fixed="right">
               <template #default="{row}">
                 <el-button v-if="has('production:qc-write')" link type="primary" @click="openInspectionFor(row)">
@@ -174,7 +174,7 @@
           <el-input-number v-model="inspectionForm.unqualifiedQuantity" :min="0" :precision="0" style="width:180px"/>
           <span class="muted">合格 + 不合格 = 送检</span>
         </el-form-item>
-        <el-form-item label="检验人"><el-input v-model="inspectionForm.inspector" style="width:180px"/></el-form-item>
+        <el-form-item label="检验人" prop="inspector"><el-input v-model="inspectionForm.inspector" maxlength="50" placeholder="默认当前登录人，可修改" style="width:180px"/></el-form-item>
         <el-form-item label="检验时间">
           <el-date-picker v-model="inspectionForm.inspectionTime" type="datetime"
                           value-format="YYYY-MM-DD HH:mm:ss" style="width:220px"/>
@@ -198,7 +198,7 @@
                            :max="Number(currentInspection?.unqualifiedQuantity || 0)" :precision="2" style="width:180px"/>
         </el-form-item>
         <el-form-item label="原因"><el-input v-model="dispositionForm.reason" type="textarea" :rows="2"/></el-form-item>
-        <el-form-item label="处理人"><el-input v-model="dispositionForm.handler" style="width:180px"/></el-form-item>
+        <el-form-item label="处理人" prop="handler"><el-input v-model="dispositionForm.handler" maxlength="50" placeholder="默认当前登录人，可修改" style="width:180px"/></el-form-item>
       </el-form>
       <template #footer><el-button @click="dispositionVisible=false">取消</el-button><el-button type="primary" :loading="saving" @click="saveDisposition">提交</el-button></template>
     </el-dialog>
@@ -252,6 +252,7 @@ import {
 const route = useRoute()
 const userStore = useUserStore()
 const has = permission => userStore.hasPermission(permission)
+const operatorName = () => userStore.userInfo?.realName || userStore.userInfo?.username || ''
 
 const tab = ref('inspections')
 const loading = ref(false), saving = ref(false)
@@ -269,6 +270,10 @@ const inspectionRules = {
   inspectedQuantity: [{ required: true, message: '请输入送检数量', trigger: 'blur' }],
   qualifiedQuantity: [{ required: true, message: '请输入合格数量', trigger: 'blur' }],
   unqualifiedQuantity: [{ required: true, message: '请输入不合格数量', trigger: 'blur' }],
+  inspector: [
+    { required: true, message: '请填写检验人', trigger: 'blur' },
+    { max: 50, message: '检验人不能超过50个字符', trigger: 'blur' },
+  ],
 }
 
 const dispositionVisible = ref(false), dispositionFormRef = ref(null), currentInspection = ref(null)
@@ -276,6 +281,10 @@ const dispositionForm = reactive({ type: 'REWORK', quantity: 1, reason: '', hand
 const dispositionRules = {
   type: [{ required: true, message: '请选择处理类型', trigger: 'change' }],
   quantity: [{ required: true, message: '请输入处理数量', trigger: 'blur' }],
+  handler: [
+    { required: true, message: '请填写处理人', trigger: 'blur' },
+    { max: 50, message: '处理人不能超过50个字符', trigger: 'blur' },
+  ],
 }
 
 const batchVisible = ref(false), batchWorkOrderId = ref(null)
@@ -327,7 +336,7 @@ function resetInspectionFields() {
   inspectionForm.inspectedQuantity = 1
   inspectionForm.qualifiedQuantity = 1
   inspectionForm.unqualifiedQuantity = 0
-  inspectionForm.inspector = ''
+  inspectionForm.inspector = operatorName()
   inspectionForm.inspectionTime = ''
   inspectionForm.remark = ''
 }
@@ -386,7 +395,7 @@ function openDisposition(row) {
   dispositionForm.type = 'REWORK'
   dispositionForm.quantity = Number(row.unqualifiedQuantity)
   dispositionForm.reason = ''
-  dispositionForm.handler = ''
+  dispositionForm.handler = operatorName()
   dispositionVisible.value = true
 }
 function resetDispositionForm() { dispositionFormRef.value?.clearValidate() }

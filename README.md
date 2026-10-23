@@ -97,6 +97,30 @@ uvicorn app.main:app --reload --port 8000
 - **生产与质检人员**：生产执行、来料检验(YOLO)、成品质检
 - **仓储与销售人员**：出入库、销售发货、售后
 
+## 单据操作与撤销规则
+
+系统按“更正 / 取消作废 / 冲销反向”三档处理业务单据：
+
+| 场景 | 允许的操作 | 示例 |
+|---|---|---|
+| 尚未产生下游影响 | 编辑、取消 | 草稿采购订单编辑；待生产且未领料工单编辑 |
+| 下游未执行 | 取消并级联处理 | 取消生产计划时同步取消待生产工单 |
+| 已产生库存/发货影响 | 生成反向单据，不修改历史 | 生产退料、发货撤销、库存调整 |
+
+- 工单开工后只允许修改负责人/预计完成（通过编辑接口的未开工限制保证）；报工错误通过“撤销最后一条报工”更正。
+- 已下达/生产中的生产计划可变更计划数量（不得低于已生成工单数量）、结束日期和优先级；已完成计划只读。
+- 所有取消/撤销必须填写原因，并写入状态轨迹或库存流水。
+- 库存变化始终生成流水：`MATERIAL_ISSUE`、`MATERIAL_RETURN`、`FINISHED_INBOUND`、`SALES_OUTBOUND`、`SALES_RETURN`、`INVENTORY_ADJUST`。
+
+## 数据库迁移（已有环境）
+
+新环境直接导入 `database/schema.sql`；已有环境按顺序执行 `database/migrations/` 下的增量脚本，例如：
+
+```bash
+mysql -u root -p graduation_db < database/migrations/2026-10-23_material-return.sql
+mysql -u root -p graduation_db < database/migrations/2026-10-23_inventory-adjust.sql
+```
+
 ## 开发顺序
 
 按阶段小步迭代，详见 `docs/SYSTEM_DESIGN.md` 第 10 节。

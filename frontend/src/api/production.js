@@ -12,6 +12,10 @@ export function updateProductionPlan(id, data) {
   return request.put(`/production-plans/${id}`, data)
 }
 
+export function adjustProductionPlan(id, data) {
+  return request.put(`/production-plans/${id}/adjust`, data)
+}
+
 export function releaseProductionPlan(id, quantity) {
   return request.post(`/production-plans/${id}/release`, { quantity })
 }
@@ -20,8 +24,8 @@ export function getProductionPlanStatusLogs(id) {
   return request.get(`/production-plans/${id}/status-logs`)
 }
 
-export function cancelProductionPlan(id) {
-  return request.post(`/production-plans/${id}/cancel`)
+export function cancelProductionPlan(id, reason) {
+  return request.post(`/production-plans/${id}/cancel`, { reason })
 }
 
 export function listWorkOrders(params) {
@@ -34,6 +38,10 @@ export function getWorkOrder(id) {
 
 export function createWorkOrder(data) {
   return request.post('/work-orders', data)
+}
+
+export function updateWorkOrder(id, data) {
+  return request.put(`/work-orders/${id}`, data)
 }
 
 export function startWorkOrder(id) {
@@ -52,12 +60,20 @@ export function createMaterialIssue(workOrderId, data) {
   return request.post(`/work-orders/${workOrderId}/material-issues`, data)
 }
 
+export function returnMaterialIssue(issueId, data) {
+  return request.post(`/material-issues/${issueId}/return`, data)
+}
+
 export function listMaterialIssues(params) {
   return request.get('/material-issues', { params })
 }
 
 export function addProductionProgress(workOrderId, data) {
   return request.post(`/work-orders/${workOrderId}/progress`, data)
+}
+
+export function voidProductionProgress(workOrderId, progressId, reason) {
+  return request.post(`/work-orders/${workOrderId}/progress/${progressId}/void`, { reason })
 }
 
 export function addFinishedInspection(workOrderId, data) {

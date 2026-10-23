@@ -93,7 +93,7 @@ html, body, #app {
 /* 通用页面容器 */
 .page-container {
   padding: 0;
-  max-width: 1400px;
+  width: 100%;
 }
 
 .page-container h2 {
@@ -106,6 +106,8 @@ html, body, #app {
 
 /* 搜索卡片 */
 .search-card {
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--color-surface);
   border: 1px solid var(--color-border) !important;
   border-radius: var(--radius-lg) !important;
   box-shadow: none !important;
@@ -122,6 +124,8 @@ html, body, #app {
 
 /* 表格卡片 */
 .table-card {
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--color-surface);
   border: 1px solid var(--color-border) !important;
   border-radius: var(--radius-lg) !important;
   box-shadow: none !important;
@@ -168,6 +172,10 @@ html, body, #app {
   letter-spacing: 0.02em;
   text-transform: none;
   border-bottom: 1px solid var(--color-border);
+  padding: 10px 0;
+}
+.el-table td.el-table__cell {
+  padding: 10px 0;
 }
 .el-table .el-table__row:hover > td {
   background-color: #f8f9fb;
@@ -206,6 +214,25 @@ html, body, #app {
   --el-pagination-button-bg-color: var(--color-surface);
 }
 
+/* 表格固定列：滚动时与内容区分隔 */
+.el-table .el-table-fixed-column--right {
+  box-shadow: -6px 0 8px -6px rgba(0, 0, 0, 0.12);
+}
+
+/* 表格操作列 */
+.op-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.op-cell .el-button + .el-button,
+.op-cell .el-button + .el-dropdown {
+  margin-left: 0;
+}
+.el-dropdown-menu__item.danger-item {
+  color: var(--color-danger);
+}
+
 /* 按钮 */
 .el-button--primary {
   --el-button-bg-color: var(--color-primary);
@@ -240,5 +267,118 @@ html, body, #app {
 .placeholder-page p {
   margin: 0;
   font-size: var(--font-size-sm);
+}
+
+/* ========================================
+   响应式布局
+   断点：< 576 小屏 / < 768 手机 / 768–1199 平板 / ≥ 1200 桌面
+   ======================================== */
+
+/* 页面标题栏与工具条：窄屏允许换行，避免按钮被挤出 */
+.page-header {
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+.toolbar {
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+@media (max-width: 1199px) {
+  .page-container {
+    max-width: none;
+  }
+  .search-card .el-card__body {
+    padding: var(--spacing-md) !important;
+  }
+  .table-card .el-card__body {
+    padding: var(--spacing-md) !important;
+  }
+}
+
+@media (max-width: 767px) {
+  /* 页面内的行内查询表单：一行一项，控件占满宽度 */
+  .page-container .el-form--inline .el-form-item {
+    display: flex;
+    width: 100%;
+    margin: 0 0 var(--spacing-sm);
+  }
+  .page-container .el-form--inline .el-form-item:last-child {
+    margin-bottom: 0;
+  }
+  .page-container .el-form--inline .el-form-item__content {
+    flex: 1;
+    min-width: 0;
+  }
+  .page-container .el-form--inline .el-input,
+  .page-container .el-form--inline .el-select,
+  .page-container .el-form--inline .el-date-editor,
+  .page-container .el-form--inline .el-cascader,
+  .page-container .el-form--inline .el-autocomplete,
+  .page-container .el-form--inline .el-input-number {
+    width: 100% !important;
+  }
+
+  /* 弹窗、确认框宽度自适应屏幕 */
+  .el-dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: 100%;
+    margin-top: 4vh !important;
+  }
+  .el-dialog__body {
+    padding: var(--spacing-md) !important;
+  }
+  .el-message-box {
+    width: auto !important;
+    max-width: calc(100vw - 32px);
+  }
+
+  /* 抽屉固定尺寸在窄屏下不超出屏幕 */
+  .el-drawer {
+    max-width: 100vw;
+  }
+
+  /* 分页与表格底部区域换行显示 */
+  .table-footer {
+    flex-wrap: wrap;
+  }
+  .el-pagination {
+    flex-wrap: wrap;
+    row-gap: var(--spacing-sm);
+  }
+
+  /* 描述列表过窄时横向滚动，避免内容被压扁 */
+  .el-descriptions {
+    overflow-x: auto;
+  }
+  .el-descriptions__table {
+    min-width: 480px;
+  }
+
+  /* 弹窗内固定宽度控件不超出容器 */
+  .el-dialog .el-input,
+  .el-dialog .el-select,
+  .el-dialog .el-date-editor,
+  .el-dialog .el-cascader,
+  .el-dialog .el-input-number {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 575px) {
+  .page-container h2 {
+    font-size: var(--font-size-xl);
+  }
+  .el-dialog__header {
+    padding: var(--spacing-md) var(--spacing-md) var(--spacing-sm);
+  }
+  .el-dialog__footer {
+    padding: var(--spacing-sm) var(--spacing-md);
+  }
+  /* 弹窗内的分栏表单改为单列 */
+  .el-dialog .el-row > [class*="el-col-"] {
+    flex: 0 0 100%;
+    max-width: 100%;
+  }
 }
 </style>

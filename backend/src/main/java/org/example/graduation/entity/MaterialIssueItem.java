@@ -19,6 +19,7 @@ public class MaterialIssueItem {
     private Long materialBatchId;
     private Long materialId;
     private BigDecimal quantity;
+    private BigDecimal returnedQuantity;
     private String unit;
     private String remark;
     private LocalDateTime createdAt;

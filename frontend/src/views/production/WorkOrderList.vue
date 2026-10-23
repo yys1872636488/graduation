@@ -26,49 +26,46 @@
 
     <div class="table-card">
       <el-table :data="data" v-loading="loading" stripe>
-        <el-table-column prop="workOrderNo" label="工单号" width="170"/>
-        <el-table-column prop="productName" label="产品" min-width="110" show-overflow-tooltip/>
-        <el-table-column prop="skuCode" label="SKU" width="145"/>
-        <el-table-column prop="planNo" label="生产计划" width="155"><template #default="{row}">{{ row.planNo || '—' }}</template></el-table-column>
-        <el-table-column prop="plannedQuantity" label="计划" width="75" align="right"/>
-        <el-table-column label="生产进度" width="170">
-          <template #default="{row}">
-            <el-progress :percentage="percent(row)" :stroke-width="8"/>
-            <span class="tiny">{{ row.completedQuantity }} / {{ row.plannedQuantity }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="合格" width="75" align="right"><template #default="{row}">{{ row.qualifiedQuantity }}</template></el-table-column>
-        <el-table-column label="已检/待检" width="100" align="right">
-          <template #default="{row}">{{ row.inspectedQuantity ?? 0 }} / {{ row.uninspectedQuantity ?? 0 }}</template>
-        </el-table-column>
-        <el-table-column prop="manager" label="负责人" width="90"><template #default="{row}">{{ row.manager || '—' }}</template></el-table-column>
-        <el-table-column label="领料状态" width="95">
-          <template #default="{row}">
-            <el-tag :type="Number(row.issueCount) > 0 ? 'success' : 'warning'" size="small">
-              {{ Number(row.issueCount) > 0 ? '已领料' : '未领料' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="当前阶段" width="105">
+        <el-table-column prop="workOrderNo" label="工单号" width="150"/>
+        <el-table-column prop="productName" label="产品" min-width="120" show-overflow-tooltip/>
+        <el-table-column prop="skuCode" label="SKU" width="155"/>
+        <el-table-column prop="planNo" label="生产计划" width="135"><template #default="{row}">{{ row.planNo || '—' }}</template></el-table-column>
+        <el-table-column prop="plannedQuantity" label="计划" width="65" align="right"/>
+        <el-table-column label="合格" width="65" align="right"><template #default="{row}">{{ row.qualifiedQuantity }}</template></el-table-column>
+        <el-table-column prop="manager" label="负责人" width="80" align="center"><template #default="{row}">{{ row.manager || '—' }}</template></el-table-column>
+        <el-table-column label="当前阶段" width="90" align="center">
           <template #default="{row}">{{ stageLabel(row) }}</template>
         </el-table-column>
-        <el-table-column prop="expectedEndDate" label="预计完成" width="105"><template #default="{row}">{{ row.expectedEndDate || '—' }}</template></el-table-column>
-        <el-table-column label="状态" width="95">
+        <el-table-column label="状态" width="85" align="center">
           <template #default="{row}"><el-tag :type="statusMeta(row.status).type" size="small">{{ statusMeta(row.status).label }}</el-tag></template>
         </el-table-column>
-        <el-table-column label="操作" width="260" fixed="right">
+        <el-table-column prop="expectedEndDate" label="预计完成" width="105"><template #default="{row}">{{ row.expectedEndDate || '—' }}</template></el-table-column>
+        <el-table-column label="实际完成" width="105">
           <template #default="{row}">
-            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-            <el-button v-if="row.status === 'PENDING' && Number(row.issueCount) === 0 && has('production:issue-material')"
-                       link type="warning" @click="goIssue(row)">去领料</el-button>
-            <el-button v-if="['PENDING','REWORKING'].includes(row.status) && Number(row.issueCount) > 0 && has('production:order:start')"
-                       link type="success" @click="start(row)">{{ row.status === 'REWORKING' ? '开始返工' : '开始生产' }}</el-button>
-            <el-button v-if="row.status === 'IN_PROGRESS' && has('production:order:report')"
-                       link type="warning" @click="goProgress(row)">报工</el-button>
-            <el-button v-if="['PENDING_QC','REWORKING'].includes(row.status) && has('production:qc-write')"
-                       link type="primary" @click="goQc(row)">{{ row.status === 'REWORKING' ? '去复检' : '去质检' }}</el-button>
-            <el-button v-if="row.status === 'PENDING' && has('production:order:cancel')"
-                       link type="danger" @click="openCancel(row)">取消</el-button>
+            <el-tooltip v-if="row.actualEndTime" :content="row.actualEndTime" placement="top">
+              <span>{{ formatDate(row.actualEndTime) }}</span>
+            </el-tooltip>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="155" fixed="right">
+          <template #default="{row}">
+            <div class="op-cell">
+              <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+              <el-button v-if="primaryAction(row)" link :type="primaryAction(row).type"
+                         @click="runAction(primaryAction(row).key, row)">{{ primaryAction(row).label }}</el-button>
+              <el-dropdown v-if="moreActions(row).length" trigger="click" @command="cmd => runAction(cmd, row)">
+                <el-button link type="primary">
+                  更多<el-icon class="el-icon--right"><ArrowDown/></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-for="action in moreActions(row)" :key="action.key" :command="action.key"
+                                      :class="{ 'danger-item': action.type === 'danger' }">{{ action.label }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -78,10 +75,10 @@
       </div>
     </div>
 
-    <el-dialog v-model="formVisible" title="手工创建生产工单" width="600px" @closed="resetForm">
+    <el-dialog v-model="formVisible" :title="editId ? '编辑生产工单' : '手工创建生产工单'" width="600px" @closed="resetForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item label="生产计划">
-          <el-select v-model="form.planId" filterable clearable placeholder="可选，仅已下达计划可追加工单" style="width:100%" @change="onPlanChange">
+          <el-select v-model="form.planId" filterable clearable :disabled="!!editId" placeholder="可选，仅已下达计划可追加工单" style="width:100%" @change="onPlanChange">
             <el-option v-for="plan in plans" :key="plan.id"
                        :label="`${plan.planNo} · ${plan.productName} · 剩余 ${plan.remainingQuantity}`" :value="plan.id"/>
           </el-select>
@@ -128,8 +125,15 @@
           <el-descriptions-item label="计划数量">{{ detail.plannedQuantity }}</el-descriptions-item>
           <el-descriptions-item label="已完成">{{ detail.completedQuantity }}</el-descriptions-item>
           <el-descriptions-item label="合格数量">{{ detail.qualifiedQuantity }}</el-descriptions-item>
+          <el-descriptions-item label="已检/待检">{{ detail.inspectedQuantity ?? 0 }} / {{ detail.uninspectedQuantity ?? 0 }}</el-descriptions-item>
+          <el-descriptions-item label="领料状态">
+            <el-tag :type="Number(detail.issueCount) > 0 ? 'success' : 'warning'" size="small">
+              {{ Number(detail.issueCount) > 0 ? '已领料' : '未领料' }}
+            </el-tag>
+          </el-descriptions-item>
           <el-descriptions-item label="实际开工">{{ detail.actualStartTime || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="实际完工">{{ detail.actualEndTime || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="预计完成">{{ detail.expectedEndDate || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="实际完成">{{ detail.actualEndTime || '—' }}</el-descriptions-item>
           <el-descriptions-item label="取消原因">{{ detail.cancelReason || '—' }}</el-descriptions-item>
         </el-descriptions>
 
@@ -152,17 +156,6 @@
               <el-table-column prop="issueDate" label="领料日期" width="110"/>
               <el-table-column prop="issuer" label="领料人" width="100"/>
               <el-table-column prop="createdAt" label="登记时间" width="165"/>
-            </el-table>
-          </el-tab-pane>
-          <el-tab-pane :label="`生产进度 (${detail.progressRecords?.length || 0})`">
-            <el-table :data="detail.progressRecords || []" size="small" border>
-              <el-table-column prop="progressDate" label="日期" width="110"/>
-              <el-table-column label="当前工序" min-width="140">
-                <template #default="{row}">{{ processLabel(row.processName) }}</template>
-              </el-table-column>
-              <el-table-column prop="completedQuantity" label="累计完成" width="100"/>
-              <el-table-column prop="progressPercent" label="进度%" width="90"/>
-              <el-table-column prop="recorder" label="登记人" width="100"/>
             </el-table>
           </el-tab-pane>
           <el-tab-pane :label="`成品质检 (${detail.inspections?.length || 0})`">
@@ -221,7 +214,7 @@ import {
   FINISHED_BATCH_STATUS, PRODUCTION_PROCESSES,
 } from '@/utils/constants'
 import {
-  listWorkOrders, getWorkOrder, createWorkOrder, startWorkOrder,
+  listWorkOrders, getWorkOrder, createWorkOrder, updateWorkOrder, startWorkOrder,
   cancelWorkOrder, getWorkOrderStatusLogs, listProductionPlans,
 } from '@/api/production'
 import { listProducts } from '@/api/product'
@@ -237,7 +230,7 @@ const data = ref([]), total = ref(0)
 const activeStatus = ref('')
 const query = reactive({ page: 1, size: 10, keyword: '', status: '', planId: null })
 const plans = ref([]), products = ref([]), skus = ref([])
-const formVisible = ref(false), formRef = ref(null)
+const formVisible = ref(false), formRef = ref(null), editId = ref(null)
 const detailVisible = ref(false), detail = ref(null), statusLogs = ref([])
 const cancelVisible = ref(false), cancelRow = ref(null), cancelReason = ref('')
 const form = reactive({ planId: null, productId: null, skuId: null, plannedQuantity: 100, manager: '', startDate: '', expectedEndDate: '', remark: '' })
@@ -266,11 +259,8 @@ function stageLabel(row) {
     default: return processLabel(row.currentProcess)
   }
 }
-function percent(row) {
-  const planned = Number(row.plannedQuantity || 0)
-  const completed = Number(row.completedQuantity || 0)
-  if (!planned) return 0
-  return Math.min(100, Math.round(completed / planned * 100))
+function formatDate(value) {
+  return value ? String(value).slice(0, 10) : '—'
 }
 
 async function fetch() {
@@ -305,11 +295,25 @@ async function fetchOptions() {
   skus.value = skuRes.data.records || []
 }
 function resetForm() {
+  editId.value = null
   form.planId = null; form.productId = null; form.skuId = null; form.plannedQuantity = 100
   form.manager = ''; form.startDate = ''; form.expectedEndDate = ''; form.remark = ''
   formRef.value?.clearValidate()
 }
 async function openCreate() { resetForm(); await fetchOptions(); formVisible.value = true }
+async function openEdit(row) {
+  await fetchOptions()
+  editId.value = row.id
+  form.planId = row.planId || null
+  form.productId = row.productId
+  form.skuId = row.skuId
+  form.plannedQuantity = Number(row.plannedQuantity)
+  form.manager = row.manager || ''
+  form.startDate = row.startDate || ''
+  form.expectedEndDate = row.expectedEndDate || ''
+  form.remark = row.remark || ''
+  formVisible.value = true
+}
 function onPlanChange(planId) {
   const plan = plans.value.find(p => p.id === planId)
   if (!plan) return
@@ -321,8 +325,21 @@ async function save() {
   if (!await formRef.value.validate().catch(() => false)) return
   saving.value = true
   try {
-    await createWorkOrder({ ...form, planId: form.planId || null, expectedEndDate: form.expectedEndDate || null, startDate: form.startDate || null })
-    ElMessage.success('工单已创建，状态为待生产'); formVisible.value = false; fetch()
+    const payload = {
+      ...form,
+      planId: form.planId || null,
+      expectedEndDate: form.expectedEndDate || null,
+      startDate: form.startDate || null,
+    }
+    if (editId.value) {
+      await updateWorkOrder(editId.value, payload)
+      ElMessage.success('工单已更新')
+    } else {
+      await createWorkOrder(payload)
+      ElMessage.success('工单已创建，状态为待生产')
+    }
+    formVisible.value = false
+    fetch()
   } finally { saving.value = false }
 }
 async function openDetail(row) {
@@ -339,6 +356,47 @@ async function start(row) {
   ElMessage.success(row.status === 'REWORKING' ? '已开始返工' : '已开始生产')
   fetch()
 }
+// 操作列：当前状态的主操作平铺，其余收进“更多”
+function rowActions(row) {
+  const actions = []
+  if (row.status === 'PENDING' && Number(row.issueCount) === 0 && has('production:issue-material')) {
+    actions.push({ key: 'issue', label: '去领料', type: 'warning' })
+  }
+  if (row.status === 'PENDING' && Number(row.issueCount) === 0 && has('production:order:create')) {
+    actions.push({ key: 'edit', label: '编辑', type: 'primary' })
+  }
+  if (['PENDING', 'REWORKING'].includes(row.status) && Number(row.issueCount) > 0 && has('production:order:start')) {
+    actions.push({ key: 'start', label: row.status === 'REWORKING' ? '开始返工' : '开始生产', type: 'success' })
+  }
+  if (row.status === 'IN_PROGRESS' && has('production:order:report')) {
+    actions.push({ key: 'report', label: '报工', type: 'warning' })
+  }
+  if (['PENDING_QC', 'REWORKING'].includes(row.status) && has('production:qc-write')) {
+    actions.push({ key: 'qc', label: row.status === 'REWORKING' ? '去复检' : '去质检', type: 'primary' })
+  }
+  if (row.status === 'PENDING' && has('production:order:cancel')) {
+    actions.push({ key: 'cancel', label: '取消', type: 'danger' })
+  }
+  return actions
+}
+function primaryAction(row) {
+  return rowActions(row)[0] || null
+}
+function moreActions(row) {
+  return rowActions(row).slice(1)
+}
+function runAction(key, row) {
+  const handlers = {
+    issue: goIssue,
+    edit: openEdit,
+    start,
+    report: goProgress,
+    qc: goQc,
+    cancel: openCancel,
+  }
+  handlers[key]?.(row)
+}
+
 function goIssue(row) {
   router.push({ path: '/production/issues', query: { workOrderId: row.id } })
 }
@@ -374,5 +432,4 @@ onMounted(async () => {
 .page-header h2 { margin: 0; }
 .table-footer { display: flex; justify-content: flex-end; margin-top: var(--spacing-md); }
 .expand-box { padding: 8px 24px; background: #fafbfc; }
-.tiny { font-size: 11px; color: var(--color-text-secondary); }
 </style>

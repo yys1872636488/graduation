@@ -40,12 +40,12 @@
           合格 {{ data.workOrder?.qualifiedQuantity }}。
         </p>
         <el-table :data="data.workOrder?.inspections || []" size="small" border>
-          <el-table-column prop="inspectionNo" label="成品质检单号" width="180"/>
+          <el-table-column prop="inspectionNo" label="成品质检单号" min-width="200"/>
           <el-table-column prop="inspectedQuantity" label="送检" width="80"/>
           <el-table-column prop="qualifiedQuantity" label="合格" width="80"/>
           <el-table-column prop="unqualifiedQuantity" label="不合格" width="90"/>
           <el-table-column prop="inspector" label="检验人" width="100"/>
-          <el-table-column prop="inspectionTime" label="检验时间" width="165"/>
+          <el-table-column prop="inspectionTime" label="检验时间" min-width="165"/>
         </el-table>
       </div>
 

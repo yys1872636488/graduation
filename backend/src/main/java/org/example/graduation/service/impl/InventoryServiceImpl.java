@@ -303,6 +303,118 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     @Transactional
+    public void returnMaterial(Long materialBatchId, BigDecimal quantity,
+                               String businessNo, String remark) {
+        Inventory inventory = inventoryMapper.selectMaterialByBatchForUpdate(materialBatchId);
+        if (inventory == null) {
+            throw new BusinessException("原材料库存记录不存在，无法退料");
+        }
+        BigDecimal before = inventory.getAvailableQuantity();
+        BigDecimal after = before.add(quantity);
+        inventory.setQuantity(inventory.getQuantity().add(quantity));
+        inventory.setAvailableQuantity(after);
+        inventoryMapper.updateById(inventory);
+
+        MaterialBatch batch = materialBatchMapper.selectForUpdate(materialBatchId);
+        if (batch != null) {
+            batch.setAvailableQuantity(after);
+            if (ProcurementStatus.DEPLETED.equals(batch.getInspectionStatus())) {
+                batch.setInspectionStatus(ProcurementStatus.STOCKED);
+            }
+            materialBatchMapper.updateById(batch);
+        }
+
+        recordTransaction(inventory.getWarehouseId(), InventoryConstants.ITEM_MATERIAL,
+                inventory.getMaterialId(), null, materialBatchId,
+                InventoryConstants.MATERIAL_RETURN, InventoryConstants.DIRECTION_IN,
+                quantity, before, after, businessNo, remark);
+    }
+
+    @Override
+    @Transactional
+    public void adjust(String itemType, Long batchId, BigDecimal targetQuantity, String reason) {
+        boolean material = InventoryConstants.ITEM_MATERIAL.equals(itemType);
+        if (!material && !InventoryConstants.ITEM_FINISHED.equals(itemType)) {
+            throw new BusinessException("库存类型不正确");
+        }
+        Inventory inventory = material
+                ? inventoryMapper.selectMaterialByBatchForUpdate(batchId)
+                : inventoryMapper.selectFinishedByBatchForUpdate(batchId);
+        if (inventory == null) {
+            throw new BusinessException("库存记录不存在");
+        }
+        BigDecimal before = inventory.getAvailableQuantity();
+        BigDecimal delta = targetQuantity.subtract(before);
+        if (delta.compareTo(BigDecimal.ZERO) == 0) {
+            throw new BusinessException("调整数量与当前可用数量相同");
+        }
+        inventory.setAvailableQuantity(targetQuantity);
+        inventory.setQuantity(inventory.getQuantity().add(delta));
+        inventoryMapper.updateById(inventory);
+
+        if (material) {
+            MaterialBatch batch = materialBatchMapper.selectForUpdate(batchId);
+            if (batch != null) {
+                batch.setAvailableQuantity(targetQuantity);
+                if (targetQuantity.compareTo(BigDecimal.ZERO) == 0) {
+                    batch.setInspectionStatus(ProcurementStatus.DEPLETED);
+                } else if (ProcurementStatus.DEPLETED.equals(batch.getInspectionStatus())) {
+                    batch.setInspectionStatus(ProcurementStatus.STOCKED);
+                }
+                materialBatchMapper.updateById(batch);
+            }
+        } else {
+            FinishedBatch batch = finishedBatchMapper.selectForUpdate(batchId);
+            if (batch != null) {
+                if (targetQuantity.compareTo(BigDecimal.ZERO) == 0) {
+                    batch.setStatus(ProductionStatus.BATCH_DEPLETED);
+                } else if (ProductionStatus.BATCH_DEPLETED.equals(batch.getStatus())) {
+                    batch.setStatus(ProductionStatus.BATCH_AVAILABLE);
+                }
+                finishedBatchMapper.updateById(batch);
+            }
+        }
+
+        recordTransaction(inventory.getWarehouseId(), itemType,
+                material ? inventory.getMaterialId() : null,
+                material ? null : inventory.getSkuId(),
+                batchId, InventoryConstants.INVENTORY_ADJUST,
+                delta.compareTo(BigDecimal.ZERO) > 0
+                        ? InventoryConstants.DIRECTION_IN : InventoryConstants.DIRECTION_OUT,
+                delta.abs(), before, targetQuantity, "库存调整",
+                "库存调整：" + reason.trim());
+    }
+
+    @Override
+    @Transactional
+    public void returnFinished(Long finishedBatchId, BigDecimal quantity,
+                               String businessNo, String remark) {
+        Inventory inventory = inventoryMapper.selectFinishedByBatchForUpdate(finishedBatchId);
+        if (inventory == null) {
+            throw new BusinessException("成品库存记录不存在，无法撤销发货");
+        }
+        BigDecimal before = inventory.getAvailableQuantity();
+        BigDecimal after = before.add(quantity);
+        inventory.setQuantity(inventory.getQuantity().add(quantity));
+        inventory.setAvailableQuantity(after);
+        inventoryMapper.updateById(inventory);
+
+        FinishedBatch batch = finishedBatchMapper.selectForUpdate(finishedBatchId);
+        if (batch != null) {
+            if (ProductionStatus.BATCH_DEPLETED.equals(batch.getStatus())) {
+                batch.setStatus(ProductionStatus.BATCH_AVAILABLE);
+            }
+            finishedBatchMapper.updateById(batch);
+        }
+
+        recordTransaction(inventory.getWarehouseId(), InventoryConstants.ITEM_FINISHED,
+                null, inventory.getSkuId(), finishedBatchId,
+                InventoryConstants.SALES_RETURN, InventoryConstants.DIRECTION_IN,
+                quantity, before, after, businessNo, remark);
+    }
+
+    @Override
+    @Transactional
     public void salesOutbound(Long finishedBatchId, BigDecimal quantity,
                               String businessNo, String remark) {
         Inventory inventory = inventoryMapper.selectFinishedForUpdate(finishedBatchId, quantity);

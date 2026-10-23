@@ -31,8 +31,8 @@
         <el-table-column label="到货数量" width="110" align="right">
           <template #default="{ row }">{{ row.quantity }} {{ row.unit }}</template>
         </el-table-column>
-        <el-table-column prop="arrivalDate" label="到货日期" width="110"/>
-        <el-table-column label="检验状态" width="100">
+        <el-table-column prop="arrivalDate" label="到货日期" width="110" align="center"/>
+        <el-table-column label="检验状态" width="100" align="center">
           <template #default="{ row }">
             <el-tag :type="statusMeta(row.inspectionStatus).type" size="small">
               {{ statusMeta(row.inspectionStatus).label }}

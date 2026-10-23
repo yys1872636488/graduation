@@ -20,6 +20,7 @@ public class MaterialIssueItemVO {
     private String materialCode;
     private String materialName;
     private BigDecimal quantity;
+    private BigDecimal returnedQuantity;
     private String unit;
     private String remark;
 }

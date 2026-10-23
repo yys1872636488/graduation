@@ -24,6 +24,7 @@ public class ShipmentVO {
     private String logisticsNo;
     private String operator;
     private String status;
+    private String cancelReason;
     private String remark;
     private LocalDateTime createdAt;
     private List<ShipmentItemVO> items;

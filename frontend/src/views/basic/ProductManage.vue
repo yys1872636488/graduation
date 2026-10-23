@@ -18,14 +18,14 @@
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
         <el-table-column prop="productCode" label="编号" width="150"/>
-        <el-table-column prop="name" label="名称" width="180"/>
-        <el-table-column prop="category" label="品类" width="90"/>
-        <el-table-column prop="style" label="款式" width="100"/>
-        <el-table-column prop="season" label="季节" width="100"/>
-        <el-table-column prop="status" label="状态" width="80"><template #default="{row}"><el-tag :type="row.status===1?'success':'info'" size="small">{{row.status===1?'正常':'停用'}}</el-tag></template></el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="165"/>
-        <el-table-column prop="description" label="描述" min-width="150" show-overflow-tooltip/>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column prop="name" label="名称" width="160"/>
+        <el-table-column prop="category" label="品类" width="80" align="center"/>
+        <el-table-column prop="style" label="款式" width="90" align="center"/>
+        <el-table-column prop="season" label="季节" width="90" align="center"/>
+        <el-table-column prop="status" label="状态" width="80" align="center"><template #default="{row}"><el-tag :type="row.status===1?'success':'info'" size="small">{{row.status===1?'正常':'停用'}}</el-tag></template></el-table-column>
+        <el-table-column prop="createdAt" label="创建时间" width="160" align="center"/>
+        <el-table-column prop="description" label="描述" min-width="110" show-overflow-tooltip/>
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{row}"><el-button type="primary" link @click="open(row)" v-if="has('product:write')">编辑</el-button><el-button link :type="row.status===1?'warning':'success'" @click="toggle(row)">{{row.status===1?'停用':'启用'}}</el-button></template>
         </el-table-column>
       </el-table>

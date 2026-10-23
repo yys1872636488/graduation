@@ -9,4 +9,6 @@ public interface ArrivalService {
     Page<ArrivalVO> list(Integer page, Integer size, String keyword, Long orderId);
 
     ArrivalVO register(Long orderId, ArrivalCreateDTO dto);
+
+    ArrivalVO cancel(Long id, String reason);
 }

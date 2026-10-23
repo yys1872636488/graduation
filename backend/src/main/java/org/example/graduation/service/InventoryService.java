@@ -22,6 +22,14 @@ public interface InventoryService {
     void issueMaterial(Long materialBatchId, BigDecimal quantity,
                        String businessNo, String remark);
 
+    void returnMaterial(Long materialBatchId, BigDecimal quantity,
+                       String businessNo, String remark);
+
+    void adjust(String itemType, Long batchId, BigDecimal targetQuantity, String reason);
+
+    void returnFinished(Long finishedBatchId, BigDecimal quantity,
+                         String businessNo, String remark);
+
     void salesOutbound(Long finishedBatchId, BigDecimal quantity,
                        String businessNo, String remark);
 }

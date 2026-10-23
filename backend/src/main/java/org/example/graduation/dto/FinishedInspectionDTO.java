@@ -1,7 +1,9 @@
 package org.example.graduation.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -22,6 +24,8 @@ public class FinishedInspectionDTO {
     @DecimalMin(value = "0", message = "不合格数量不能为负数")
     private BigDecimal unqualifiedQuantity;
 
+    @NotBlank(message = "请填写检验人")
+    @Size(max = 50, message = "检验人不能超过50个字符")
     private String inspector;
 
     private LocalDateTime inspectionTime;

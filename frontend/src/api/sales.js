@@ -12,12 +12,20 @@ export function createSalesOrder(data) {
   return request.post('/sales-orders', data)
 }
 
+export function updateSalesOrder(id, data) {
+  return request.put(`/sales-orders/${id}`, data)
+}
+
 export function cancelSalesOrder(id) {
   return request.post(`/sales-orders/${id}/cancel`)
 }
 
 export function createShipment(orderId, data) {
   return request.post(`/sales-orders/${orderId}/shipments`, data)
+}
+
+export function cancelShipment(id, reason) {
+  return request.post(`/shipments/${id}/cancel`, { reason })
 }
 
 export function listShipments(params) {
@@ -30,6 +38,10 @@ export function listAfterSales(params) {
 
 export function createAfterSales(data) {
   return request.post('/after-sales', data)
+}
+
+export function cancelAfterSales(id, reason) {
+  return request.post(`/after-sales/${id}/cancel`, { reason })
 }
 
 export function processAfterSales(id, data) {

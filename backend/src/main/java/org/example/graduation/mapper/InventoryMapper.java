@@ -14,8 +14,16 @@ public interface InventoryMapper extends BaseMapper<Inventory> {
     Inventory selectMaterialForUpdate(@Param("batchId") Long batchId,
                                       @Param("quantity") BigDecimal quantity);
 
+    @Select("SELECT * FROM inventory WHERE item_type = 'MATERIAL' AND batch_id = #{batchId} " +
+            "ORDER BY id LIMIT 1 FOR UPDATE")
+    Inventory selectMaterialByBatchForUpdate(@Param("batchId") Long batchId);
+
     @Select("SELECT * FROM inventory WHERE item_type = 'FINISHED' AND batch_id = #{batchId} " +
             "AND available_quantity >= #{quantity} ORDER BY id LIMIT 1 FOR UPDATE")
     Inventory selectFinishedForUpdate(@Param("batchId") Long batchId,
                                       @Param("quantity") BigDecimal quantity);
+
+    @Select("SELECT * FROM inventory WHERE item_type = 'FINISHED' AND batch_id = #{batchId} " +
+            "ORDER BY id LIMIT 1 FOR UPDATE")
+    Inventory selectFinishedByBatchForUpdate(@Param("batchId") Long batchId);
 }

@@ -1,7 +1,10 @@
 <template>
   <div class="app-layout">
+    <!-- 移动端遮罩 -->
+    <div v-if="isMobile && mobileOpen" class="sidebar-mask" @click="mobileOpen = false"></div>
+
     <!-- 侧边栏 -->
-    <aside class="sidebar" :class="{ collapsed: isCollapse }">
+    <aside class="sidebar" :class="{ collapsed: isCollapse && !isMobile, 'mobile-open': mobileOpen }">
       <div class="sidebar-brand">
         <div class="brand-icon">
           <svg width="28" height="28" viewBox="0 0 48 48" fill="none">
@@ -10,7 +13,7 @@
           </svg>
         </div>
         <transition name="fade">
-          <span v-if="!isCollapse" class="brand-text">服装追溯系统</span>
+          <span v-if="!isCollapse || isMobile" class="brand-text">服装追溯系统</span>
         </transition>
       </div>
 
@@ -18,7 +21,7 @@
         <template v-for="menu in userStore.menus" :key="menu.id">
           <!-- 有子菜单 -->
           <div v-if="menu.children && menu.children.length" class="nav-group">
-            <div class="nav-group-title" v-if="!isCollapse">{{ menu.name }}</div>
+            <div class="nav-group-title" v-if="!isCollapse || isMobile">{{ menu.name }}</div>
             <template v-for="child in menu.children" :key="child.id">
               <router-link
                 :to="child.path"
@@ -47,7 +50,7 @@
         </template>
       </nav>
 
-      <div class="sidebar-toggle" @click="isCollapse = !isCollapse">
+      <div class="sidebar-toggle" v-if="!isMobile" @click="isCollapse = !isCollapse">
         <el-icon :size="16"><Fold v-if="!isCollapse" /><Expand v-else /></el-icon>
       </div>
     </aside>
@@ -57,6 +60,9 @@
       <!-- 顶部 -->
       <header class="topbar">
         <div class="topbar-left">
+          <button v-if="isMobile" class="menu-btn" type="button" aria-label="打开菜单" @click="mobileOpen = true">
+            <el-icon :size="18"><Menu /></el-icon>
+          </button>
           <span class="page-title">{{ route.meta.title || '' }}</span>
         </div>
         <div class="topbar-right">
@@ -106,7 +112,7 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -116,6 +122,38 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const isCollapse = ref(false)
+const isMobile = ref(false)
+const mobileOpen = ref(false)
+
+// 响应式断点：<768px 抽屉式侧栏，<1200px 自动折叠为图标栏
+const mobileQuery = window.matchMedia('(max-width: 767px)')
+const compactQuery = window.matchMedia('(max-width: 1199px)')
+
+function handleMobileChange(e) {
+  isMobile.value = e.matches
+  if (!e.matches) mobileOpen.value = false
+}
+
+function handleCompactChange(e) {
+  isCollapse.value = e.matches
+}
+
+onMounted(() => {
+  isMobile.value = mobileQuery.matches
+  isCollapse.value = compactQuery.matches
+  mobileQuery.addEventListener('change', handleMobileChange)
+  compactQuery.addEventListener('change', handleCompactChange)
+})
+
+onBeforeUnmount(() => {
+  mobileQuery.removeEventListener('change', handleMobileChange)
+  compactQuery.removeEventListener('change', handleCompactChange)
+})
+
+// 移动端点击菜单跳转后自动收起抽屉
+watch(() => route.path, () => {
+  mobileOpen.value = false
+})
 
 const pwdDialog = ref(false)
 const pwdSaving = ref(false)
@@ -193,7 +231,16 @@ function handleCommand(cmd) {
 .app-layout {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+}
+
+/* 移动端抽屉遮罩 */
+.sidebar-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 1000;
 }
 
 /* === 侧边栏 === */
@@ -331,10 +378,39 @@ function handleCommand(cmd) {
   flex-shrink: 0;
 }
 
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 移动端菜单按钮（仅 <768px 渲染） */
+.menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.menu-btn:hover {
+  background: var(--color-bg);
+}
+
 .page-title {
   font-size: 14px;
   font-weight: 500;
   color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-right {
@@ -370,5 +446,51 @@ function handleCommand(cmd) {
   overflow-y: auto;
   padding: var(--spacing-lg);
   background: var(--color-bg);
+}
+
+/* === 响应式 === */
+@media (max-width: 1199px) and (min-width: 768px) {
+  .content {
+    padding: var(--spacing-md);
+  }
+}
+
+@media (max-width: 767px) {
+  /* 侧边栏改为抽屉，由顶部菜单按钮控制 */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 240px;
+    min-width: 240px;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    z-index: 1001;
+    box-shadow: 2px 0 16px rgba(0, 0, 0, 0.2);
+  }
+  .sidebar.mobile-open {
+    transform: translateX(0);
+  }
+  .sidebar-toggle {
+    display: none;
+  }
+
+  .topbar {
+    height: 50px;
+    padding: 0 var(--spacing-md);
+  }
+  .user-name {
+    display: none;
+  }
+  .content {
+    padding: var(--spacing-md);
+  }
+}
+
+@media (max-width: 575px) {
+  .content {
+    padding: var(--spacing-sm) var(--spacing-md);
+  }
 }
 </style>

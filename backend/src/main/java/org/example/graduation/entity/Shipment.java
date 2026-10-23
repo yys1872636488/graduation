@@ -21,6 +21,7 @@ public class Shipment {
     private String logisticsNo;
     private String operator;
     private String status;
+    private String cancelReason;
     private String remark;
     private Long createdBy;
     private LocalDateTime createdAt;

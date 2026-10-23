@@ -15,23 +15,23 @@
 
     <div class="table-card" style="margin-top:16px">
       <el-table :data="tableData" v-loading="loading" stripe>
-        <el-table-column prop="username" label="用户名" width="120"/>
-        <el-table-column prop="realName" label="姓名" width="120"/>
+        <el-table-column prop="username" label="用户名" width="110"/>
+        <el-table-column prop="realName" label="姓名" width="110"/>
         <el-table-column label="角色" min-width="220">
           <template #default="{ row }">
             <el-tag v-for="r in row.roleNames" :key="r" size="small" style="margin-right:4px">{{ r }}</el-tag>
             <span v-if="!row.roleNames?.length" style="color:var(--color-text-secondary)">未分配</span>
           </template>
         </el-table-column>
-        <el-table-column prop="phone" label="手机号" width="140"/>
-        <el-table-column prop="email" label="邮箱" width="180"/>
-        <el-table-column prop="status" label="状态" width="80">
+        <el-table-column prop="phone" label="手机号" width="130"/>
+        <el-table-column prop="email" label="邮箱" width="170"/>
+        <el-table-column prop="status" label="状态" width="75" align="center">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">{{ row.status === 1 ? '正常' : '禁用' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="170"/>
-        <el-table-column label="操作" width="320" fixed="right">
+        <el-table-column prop="createdAt" label="创建时间" width="160" align="center"/>
+        <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="openDialog(row)" v-if="has('user:edit')">编辑信息</el-button>
             <el-button type="primary" link @click="openRoleDialog(row)" v-if="has('user:edit')">修改角色</el-button>

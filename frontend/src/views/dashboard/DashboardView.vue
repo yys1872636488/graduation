@@ -196,4 +196,29 @@ const quickLinks = [
   color: var(--color-text-secondary);
   line-height: 1.6;
 }
+
+/* === 响应式 === */
+@media (max-width: 900px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .quick-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .quick-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .stat-item {
+    padding: 20px 16px;
+  }
+  .stat-value {
+    font-size: 22px;
+  }
+  .quick-card {
+    padding: 16px 12px;
+  }
+}
 </style>

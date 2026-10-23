@@ -27,4 +27,5 @@ public final class SalesStatus {
     public static final String AFTER_PENDING_ACCEPTANCE = "PENDING_ACCEPTANCE";
     public static final String AFTER_COMPLETED = "COMPLETED";
     public static final String AFTER_CLOSED = "CLOSED";
+    public static final String AFTER_CANCELLED = "CANCELLED";
 }

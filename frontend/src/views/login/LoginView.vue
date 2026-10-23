@@ -98,6 +98,7 @@ async function handleLogin() {
 .login-page {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   background: var(--color-bg);
 }
 
@@ -208,4 +209,37 @@ async function handleLogin() {
   letter-spacing: 0.04em;
 }
 
+/* === 响应式 === */
+@media (max-width: 1200px) {
+  .brand-content {
+    padding: 32px;
+  }
+  .brand-title {
+    font-size: 26px;
+  }
+}
+
+/* 窄屏隐藏品牌区，只保留登录表单 */
+@media (max-width: 900px) {
+  .login-brand {
+    display: none;
+  }
+  .login-page {
+    padding: var(--spacing-md);
+  }
+  .login-card {
+    width: 100%;
+    max-width: 380px;
+  }
+}
+
+@media (max-width: 480px) {
+  .login-card {
+    padding: 32px 24px;
+  }
+  .form-title {
+    font-size: 20px;
+    margin-bottom: 24px;
+  }
+}
 </style>

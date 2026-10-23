@@ -17,14 +17,14 @@
 
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
-        <el-table-column prop="skuCode" label="SKU编码" width="160"/>
-        <el-table-column label="所属产品" min-width="180" show-overflow-tooltip><template #default="{row}">{{ getProduct(row.productId) }}</template></el-table-column>
-        <el-table-column prop="color" label="颜色" width="90"/>
-        <el-table-column prop="sizeLabel" label="尺码" width="80"/>
-        <el-table-column prop="unit" label="单位" width="70"/>
-        <el-table-column prop="status" label="状态" width="80"><template #default="{row}"><el-tag :type="row.status===1?'success':'info'" size="small">{{row.status===1?'正常':'停用'}}</el-tag></template></el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="165"/>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column prop="skuCode" label="SKU编码" width="155"/>
+        <el-table-column label="所属产品" min-width="175" show-overflow-tooltip><template #default="{row}">{{ getProduct(row.productId) }}</template></el-table-column>
+        <el-table-column prop="color" label="颜色" width="85" align="center"/>
+        <el-table-column prop="sizeLabel" label="尺码" width="75" align="center"/>
+        <el-table-column prop="unit" label="单位" width="65" align="center"/>
+        <el-table-column prop="status" label="状态" width="80" align="center"><template #default="{row}"><el-tag :type="row.status===1?'success':'info'" size="small">{{row.status===1?'正常':'停用'}}</el-tag></template></el-table-column>
+        <el-table-column prop="createdAt" label="创建时间" width="160" align="center"/>
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{row}"><el-button type="primary" link @click="open(row)" v-if="has('sku:write')">编辑</el-button><el-button link :type="row.status===1?'warning':'success'" @click="toggle(row)">{{row.status===1?'停用':'启用'}}</el-button></template>
         </el-table-column>
       </el-table>

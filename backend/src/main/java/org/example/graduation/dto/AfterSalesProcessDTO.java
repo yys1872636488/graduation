@@ -1,6 +1,7 @@
 package org.example.graduation.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
@@ -13,6 +14,8 @@ public class AfterSalesProcessDTO {
 
     private String acceptanceResult;
 
+    @NotBlank(message = "请填写经办人")
+    @Size(max = 50, message = "经办人不能超过50个字符")
     private String handler;
 
     private String remark;

@@ -116,19 +116,7 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public SalesOrderVO createOrder(SalesOrderSaveDTO dto) {
-        if (dto.getItems() == null || dto.getItems().isEmpty()) {
-            throw new BusinessException("请至少添加一条订单明细");
-        }
-        Set<Long> seenSkus = new HashSet<>();
-        for (SalesOrderItemDTO item : dto.getItems()) {
-            ProductSku sku = skuMapper.selectById(item.getSkuId());
-            if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
-                throw new BusinessException("SKU不存在或已停用");
-            }
-            if (!seenSkus.add(item.getSkuId())) {
-                throw new BusinessException("同一SKU不能重复添加，请合并数量");
-            }
-        }
+        validateOrderItems(dto.getItems());
 
         SalesOrder order = new SalesOrder();
         order.setOrderNo(generateOrderNo());
@@ -150,6 +138,57 @@ public class SalesServiceImpl implements SalesService {
             orderItemMapper.insert(item);
         }
         return orderDetail(order.getId());
+    }
+
+    @Override
+    @Transactional
+    public SalesOrderVO updateOrder(Long id, SalesOrderSaveDTO dto) {
+        SalesOrder order = requireOrder(id);
+        if (!SalesStatus.ORDER_PENDING_SHIPMENT.equals(order.getStatus())) {
+            throw new BusinessException("只有待发货状态的销售订单可以编辑");
+        }
+        Long activeShipments = shipmentMapper.selectCount(new LambdaQueryWrapper<Shipment>()
+                .eq(Shipment::getOrderId, id)
+                .eq(Shipment::getStatus, "SHIPPED"));
+        if (activeShipments != null && activeShipments > 0) {
+            throw new BusinessException("订单已有发货记录，不能编辑");
+        }
+        validateOrderItems(dto.getItems());
+
+        order.setCustomerName(dto.getCustomerName());
+        order.setOrderDate(dto.getOrderDate());
+        order.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
+        orderMapper.updateById(order);
+
+        orderItemMapper.delete(new LambdaQueryWrapper<SalesOrderItem>()
+                .eq(SalesOrderItem::getOrderId, id));
+        for (SalesOrderItemDTO dtoItem : dto.getItems()) {
+            SalesOrderItem item = new SalesOrderItem();
+            item.setOrderId(id);
+            item.setSkuId(dtoItem.getSkuId());
+            item.setQuantity(dtoItem.getQuantity());
+            item.setUnitPrice(dtoItem.getUnitPrice());
+            item.setShippedQuantity(BigDecimal.ZERO);
+            item.setRemark(dtoItem.getRemark() == null ? "" : dtoItem.getRemark());
+            orderItemMapper.insert(item);
+        }
+        return orderDetail(id);
+    }
+
+    private void validateOrderItems(List<SalesOrderItemDTO> items) {
+        if (items == null || items.isEmpty()) {
+            throw new BusinessException("请至少添加一条订单明细");
+        }
+        Set<Long> seenSkus = new HashSet<>();
+        for (SalesOrderItemDTO item : items) {
+            ProductSku sku = skuMapper.selectById(item.getSkuId());
+            if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
+                throw new BusinessException("SKU不存在或已停用");
+            }
+            if (!seenSkus.add(item.getSkuId())) {
+                throw new BusinessException("同一SKU不能重复添加，请合并数量");
+            }
+        }
     }
 
     @Override
@@ -241,6 +280,62 @@ public class SalesServiceImpl implements SalesService {
     }
 
     @Override
+    @Transactional
+    public ShipmentVO cancelShipment(Long id, String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new BusinessException("请填写撤销原因");
+        }
+        if (reason.trim().length() > 200) {
+            throw new BusinessException("撤销原因不能超过200个字符");
+        }
+        Shipment shipment = shipmentMapper.selectById(id);
+        if (shipment == null) {
+            throw new BusinessException("发货单不存在");
+        }
+        if (!"SHIPPED".equals(shipment.getStatus())) {
+            throw new BusinessException("该发货单已撤销");
+        }
+        Long afterSalesCount = afterSalesMapper.selectCount(new LambdaQueryWrapper<AfterSalesRecord>()
+                .eq(AfterSalesRecord::getShipmentId, id));
+        if (afterSalesCount != null && afterSalesCount > 0) {
+            throw new BusinessException("该发货单已有售后记录，不能撤销");
+        }
+        SalesOrder order = requireOrder(shipment.getOrderId());
+        List<ShipmentItem> items = shipmentItemMapper.selectList(
+                new LambdaQueryWrapper<ShipmentItem>()
+                        .eq(ShipmentItem::getShipmentId, id));
+        for (ShipmentItem item : items) {
+            inventoryService.returnFinished(item.getFinishedBatchId(), item.getQuantity(),
+                    shipment.getShipmentNo(), "发货撤销：" + reason.trim());
+            SalesOrderItem orderItem = orderItemMapper.selectOne(
+                    new LambdaQueryWrapper<SalesOrderItem>()
+                            .eq(SalesOrderItem::getOrderId, order.getId())
+                            .eq(SalesOrderItem::getSkuId, item.getSkuId()));
+            if (orderItem != null) {
+                BigDecimal shipped = orderItem.getShippedQuantity() == null
+                        ? BigDecimal.ZERO : orderItem.getShippedQuantity();
+                orderItem.setShippedQuantity(
+                        shipped.subtract(item.getQuantity()).max(BigDecimal.ZERO));
+                orderItemMapper.updateById(orderItem);
+            }
+        }
+
+        List<SalesOrderItem> refreshed = loadOrderItems(List.of(order.getId()))
+                .getOrDefault(order.getId(), List.of());
+        boolean noneShipped = refreshed.stream().allMatch(item ->
+                item.getShippedQuantity() == null
+                        || item.getShippedQuantity().compareTo(BigDecimal.ZERO) == 0);
+        order.setStatus(noneShipped
+                ? SalesStatus.ORDER_PENDING_SHIPMENT : SalesStatus.ORDER_PARTIAL_SHIPPED);
+        orderMapper.updateById(order);
+
+        shipment.setStatus("CANCELLED");
+        shipment.setCancelReason(reason.trim());
+        shipmentMapper.updateById(shipment);
+        return toShipmentVO(shipment, order, null);
+    }
+
+    @Override
     public Page<ShipmentVO> listShipments(Integer page, Integer size, String keyword) {
         Page<Shipment> shipmentPage = shipmentMapper.selectPage(new Page<>(page, size),
                 new LambdaQueryWrapper<Shipment>()
@@ -326,10 +421,44 @@ public class SalesServiceImpl implements SalesService {
     }
 
     @Override
+    @Transactional
+    public AfterSalesVO cancelAfterSales(Long id, String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new BusinessException("请填写撤销原因");
+        }
+        if (reason.trim().length() > 200) {
+            throw new BusinessException("撤销原因不能超过200个字符");
+        }
+        AfterSalesRecord record = afterSalesMapper.selectById(id);
+        if (record == null) {
+            throw new BusinessException("售后记录不存在");
+        }
+        if (SalesStatus.AFTER_CANCELLED.equals(record.getStatus())) {
+            throw new BusinessException("该售后记录已撤销");
+        }
+        if (!SalesStatus.AFTER_PENDING.equals(record.getStatus())
+                && !SalesStatus.AFTER_PROCESSING.equals(record.getStatus())) {
+            throw new BusinessException("当前状态的售后记录不能撤销");
+        }
+        record.setStatus(SalesStatus.AFTER_CANCELLED);
+        record.setCancelReason(reason.trim());
+        afterSalesMapper.updateById(record);
+        return toAfterSalesVO(record,
+                orderMapper.selectById(record.getSalesOrderId()),
+                record.getShipmentId() == null ? null
+                        : shipmentMapper.selectById(record.getShipmentId()),
+                record.getFinishedBatchId() == null ? null
+                        : finishedBatchMapper.selectById(record.getFinishedBatchId()));
+    }
+
+    @Override
     public AfterSalesVO processAfterSales(Long id, AfterSalesProcessDTO dto) {
         AfterSalesRecord record = afterSalesMapper.selectById(id);
         if (record == null) {
             throw new BusinessException("售后记录不存在");
+        }
+        if (SalesStatus.AFTER_CANCELLED.equals(record.getStatus())) {
+            throw new BusinessException("已撤销的售后记录不能处理");
         }
         String status = dto.getStatus() == null ? "" : dto.getStatus().toUpperCase();
         if (!AFTER_STATUSES.contains(status)) {
@@ -427,6 +556,7 @@ public class SalesServiceImpl implements SalesService {
                 .logisticsNo(shipment.getLogisticsNo())
                 .operator(shipment.getOperator())
                 .status(shipment.getStatus())
+                .cancelReason(shipment.getCancelReason())
                 .remark(shipment.getRemark())
                 .createdAt(shipment.getCreatedAt())
                 .items(itemVOs)
@@ -448,6 +578,7 @@ public class SalesServiceImpl implements SalesService {
                 .description(record.getDescription())
                 .applyDate(record.getApplyDate())
                 .status(record.getStatus())
+                .cancelReason(record.getCancelReason())
                 .conclusion(record.getConclusion())
                 .acceptanceResult(record.getAcceptanceResult())
                 .handler(record.getHandler())

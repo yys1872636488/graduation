@@ -20,19 +20,19 @@
 
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
-        <el-table-column prop="transactionNo" label="流水号" width="180"/>
-        <el-table-column label="业务类型" width="110">
+        <el-table-column prop="transactionNo" label="流水号" width="160"/>
+        <el-table-column label="业务类型" width="100" align="center">
           <template #default="{row}">{{ businessMeta(row.businessType).label }}</template>
         </el-table-column>
-        <el-table-column prop="warehouseName" label="仓库" width="130"/>
-        <el-table-column prop="batchNo" label="批次号" width="180"/>
-        <el-table-column label="出库数量" width="100" align="right">
+        <el-table-column prop="warehouseName" label="仓库" width="110"/>
+        <el-table-column prop="batchNo" label="批次号" width="160"/>
+        <el-table-column label="出库数量" width="90" align="right">
           <template #default="{row}">{{ row.quantity }}</template>
         </el-table-column>
-        <el-table-column prop="beforeQuantity" label="出库前" width="90" align="right"/>
-        <el-table-column prop="afterQuantity" label="出库后" width="90" align="right"/>
-        <el-table-column prop="businessNo" label="业务单号" width="180"/>
-        <el-table-column prop="createdAt" label="操作时间" width="165"/>
+        <el-table-column prop="beforeQuantity" label="出库前" width="80" align="right"/>
+        <el-table-column prop="afterQuantity" label="出库后" width="80" align="right"/>
+        <el-table-column prop="businessNo" label="业务单号" width="165"/>
+        <el-table-column prop="createdAt" label="操作时间" width="160" align="center"/>
       </el-table>
       <div class="table-footer">
         <el-pagination v-model:current-page="query.page" v-model:page-size="query.size" :total="total"

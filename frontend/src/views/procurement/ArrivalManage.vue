@@ -20,22 +20,32 @@
 
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
-        <el-table-column prop="arrivalNo" label="到货单号" width="170"/>
-        <el-table-column prop="orderNo" label="采购订单" width="170"/>
-        <el-table-column prop="materialName" label="原材料" min-width="130" show-overflow-tooltip/>
-        <el-table-column prop="supplierName" label="供应商" min-width="140" show-overflow-tooltip/>
-        <el-table-column label="到货数量" width="110" align="right">
+        <el-table-column prop="arrivalNo" label="到货单号" width="150"/>
+        <el-table-column prop="orderNo" label="采购订单" width="140"/>
+        <el-table-column prop="materialName" label="原材料" min-width="100" show-overflow-tooltip/>
+        <el-table-column prop="supplierName" label="供应商" min-width="95" show-overflow-tooltip/>
+        <el-table-column label="到货数量" width="90" align="right">
           <template #default="{ row }">{{ row.quantity }} {{ row.unit }}</template>
         </el-table-column>
-        <el-table-column prop="arrivalDate" label="到货日期" width="110"/>
-        <el-table-column prop="supplierBatchNo" label="供应商批次号" min-width="140" show-overflow-tooltip>
+        <el-table-column prop="arrivalDate" label="到货日期" width="100" align="center"/>
+        <el-table-column prop="supplierBatchNo" label="供应商批次号" min-width="95" show-overflow-tooltip>
           <template #default="{ row }">{{ row.supplierBatchNo || '—' }}</template>
         </el-table-column>
-        <el-table-column prop="batchNo" label="生成批次号" width="170"/>
-        <el-table-column prop="createdAt" label="登记时间" width="165"/>
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column prop="batchNo" label="生成批次号" width="140"/>
+        <el-table-column label="状态" width="80" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDetail(row)">查看</el-button>
+            <el-tag :type="row.status === 'CANCELLED' ? 'info' : 'success'" size="small">
+              {{ row.status === 'CANCELLED' ? '已撤销' : '已到货' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="105" fixed="right">
+          <template #default="{ row }">
+            <div class="op-cell">
+              <el-button link type="primary" @click="openDetail(row)">查看</el-button>
+              <el-button v-if="row.status !== 'CANCELLED' && has('arrival:register')"
+                         link type="danger" @click="cancelArrivalRow(row)">撤销</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -115,9 +125,9 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { listArrivals, registerArrival } from '@/api/arrival'
+import { listArrivals, registerArrival, cancelArrival } from '@/api/arrival'
 import { listPurchaseOrders, getPurchaseOrder } from '@/api/purchase'
 
 const userStore = useUserStore()
@@ -195,6 +205,27 @@ function resetQuery() {
   fetch()
 }
 
+async function cancelArrivalRow(row) {
+  const result = await ElMessageBox.prompt(
+    `确定撤销到货单「${row.arrivalNo}」？撤销后该批次作废，采购到货数量将回滚。`,
+    '撤销到货',
+    {
+      confirmButtonText: '确认撤销',
+      cancelButtonText: '取消',
+      type: 'warning',
+      inputPlaceholder: '撤销原因（必填，最多200字）',
+      inputValidator: value => {
+        if (!value || !value.trim()) return '请填写撤销原因'
+        return value.trim().length <= 200 || '撤销原因不能超过200个字符'
+      },
+    },
+  ).catch(() => null)
+  if (!result) return
+  await cancelArrival(row.id, result.value.trim())
+  ElMessage.success('到货已撤销，批次已作废')
+  fetch()
+}
+
 async function openRegister() {
   const r = await listPurchaseOrders({ page: 1, size: 1000 })
   orders.value = (r.data.records || []).filter(order =>
@@ -269,4 +300,5 @@ onMounted(fetch)
 .item-info { display: flex; gap: 18px; font-size: 13px; color: var(--color-text-secondary); }
 .unit-text { margin-left: 8px; font-size: 13px; color: var(--color-text-secondary); }
 .table-footer { display: flex; justify-content: flex-end; margin-top: var(--spacing-md); }
+.op-cell { gap: 8px; white-space: nowrap; }
 </style>

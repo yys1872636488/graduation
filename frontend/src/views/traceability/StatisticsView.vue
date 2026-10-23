@@ -31,8 +31,11 @@
       </div>
 
       <el-table :data="batchStatusRows" size="small" border style="margin-top:16px">
-        <el-table-column prop="label" label="批次检验状态" width="160"/>
-        <el-table-column prop="count" label="批次数" width="120"/>
+        <el-table-column prop="label" label="批次检验状态" min-width="220"/>
+        <el-table-column prop="count" label="批次数" min-width="140" align="right"/>
+        <el-table-column label="占比" min-width="160" align="right">
+          <template #default="{ row }">{{ share(row.count) }}</template>
+        </el-table-column>
       </el-table>
 
       <p class="hint">
@@ -70,6 +73,15 @@ const batchStatusRows = computed(() => {
   }))
 })
 
+const batchTotal = computed(() =>
+  batchStatusRows.value.reduce((sum, row) => sum + Number(row.count || 0), 0))
+
+function share(count) {
+  const total = batchTotal.value
+  if (!total) return '—'
+  return `${(Number(count || 0) / total * 100).toFixed(1)}%`
+}
+
 onMounted(async () => {
   const [o, q] = await Promise.all([getOverview(), getQuality()])
   overview.value = o.data || {}
@@ -89,4 +101,9 @@ onMounted(async () => {
 .quality-value { font-size: 22px; font-weight: 600; color: var(--color-primary); }
 .hint { margin: 14px 0 0; font-size: 12px; color: var(--color-text-secondary); }
 @media (max-width: 1000px) { .stat-grid, .quality-row { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) {
+  .stat-card, .quality-item { padding: 16px; }
+  .stat-value { font-size: 20px; }
+  .quality-value { font-size: 18px; }
+}
 </style>

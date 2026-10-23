@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.example.graduation.common.BusinessException;
 import org.example.graduation.common.ProductionStatus;
+import org.example.graduation.dto.ProductionPlanAdjustDTO;
 import org.example.graduation.dto.ProductionPlanSaveDTO;
 import org.example.graduation.entity.Product;
 import org.example.graduation.entity.ProductSku;
@@ -32,6 +33,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -114,6 +116,61 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
 
     @Override
     @Transactional
+    public ProductionPlanVO adjust(Long id, ProductionPlanAdjustDTO dto) {
+        ProductionPlan plan = requirePlan(id);
+        if (!ProductionStatus.PLAN_RELEASED.equals(plan.getStatus())
+                && !ProductionStatus.PLAN_IN_PROGRESS.equals(plan.getStatus())) {
+            throw new BusinessException("只有已下达或生产中的计划可以变更");
+        }
+        List<WorkOrder> orders = workOrderMapper.selectList(
+                new LambdaQueryWrapper<WorkOrder>().eq(WorkOrder::getPlanId, id));
+        BigDecimal consumed = orders.stream()
+                .filter(order -> !ProductionStatus.WO_CANCELLED.equals(order.getStatus()))
+                .map(WorkOrder::getPlannedQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (dto.getPlannedQuantity().compareTo(consumed) < 0) {
+            throw new BusinessException("计划数量不能小于已生成工单数量 "
+                    + consumed.stripTrailingZeros().toPlainString());
+        }
+        if (dto.getEndDate() != null && plan.getStartDate() != null
+                && dto.getEndDate().isBefore(plan.getStartDate())) {
+            throw new BusinessException("结束日期不能早于开始日期");
+        }
+        String priority = dto.getPriority() == null ? plan.getPriority() : dto.getPriority();
+        if (!Set.of("LOW", "NORMAL", "HIGH").contains(priority)) {
+            throw new BusinessException("优先级不合法");
+        }
+
+        StringBuilder change = new StringBuilder("变更计划");
+        if (plan.getPlannedQuantity().compareTo(dto.getPlannedQuantity()) != 0) {
+            change.append("，计划数量 ")
+                    .append(plan.getPlannedQuantity().stripTrailingZeros().toPlainString())
+                    .append(" → ")
+                    .append(dto.getPlannedQuantity().stripTrailingZeros().toPlainString());
+        }
+        if (!java.util.Objects.equals(plan.getEndDate(), dto.getEndDate())) {
+            change.append("，结束日期 ")
+                    .append(plan.getEndDate() == null ? "—" : plan.getEndDate())
+                    .append(" → ")
+                    .append(dto.getEndDate() == null ? "—" : dto.getEndDate());
+        }
+        if (!java.util.Objects.equals(plan.getPriority(), priority)) {
+            change.append("，优先级 ").append(plan.getPriority()).append(" → ").append(priority);
+        }
+
+        plan.setPlannedQuantity(dto.getPlannedQuantity());
+        plan.setEndDate(dto.getEndDate());
+        plan.setPriority(priority);
+        plan.setRemark(dto.getRemark() == null ? plan.getRemark() : dto.getRemark());
+        planMapper.updateById(plan);
+        workflowService.event("PLAN", plan.getId(), plan.getStatus(), change.toString());
+        return toVO(plan, productMapper.selectById(plan.getProductId()),
+                skuMapper.selectById(plan.getSkuId()), orders.size(), consumed,
+                dto.getPlannedQuantity().subtract(consumed).max(BigDecimal.ZERO));
+    }
+
+    @Override
+    @Transactional
     public WorkOrderVO release(Long id, BigDecimal quantity) {
         ProductionPlan plan = requirePlan(id);
         if (!ProductionStatus.PLAN_DRAFT.equals(plan.getStatus())
@@ -171,7 +228,13 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
 
     @Override
     @Transactional
-    public void cancel(Long id) {
+    public void cancel(Long id, String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new BusinessException("请填写取消原因");
+        }
+        if (reason.trim().length() > 200) {
+            throw new BusinessException("取消原因不能超过200个字符");
+        }
         ProductionPlan plan = requirePlan(id);
         if (!ProductionStatus.PLAN_DRAFT.equals(plan.getStatus())
                 && !ProductionStatus.PLAN_RELEASED.equals(plan.getStatus())) {
@@ -200,9 +263,10 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
         String from = plan.getStatus();
         plan.setStatus(ProductionStatus.PLAN_CANCELLED);
         plan.setCompletedAt(null);
+        plan.setCancelReason(reason.trim());
         planMapper.updateById(plan);
         workflowService.log("PLAN", plan.getId(), from,
-                ProductionStatus.PLAN_CANCELLED, "取消生产计划");
+                ProductionStatus.PLAN_CANCELLED, "取消生产计划：" + reason.trim());
     }
 
     @Override
@@ -270,6 +334,7 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
                 .remainingQuantity(remainingQuantity)
                 .releasedAt(plan.getReleasedAt())
                 .completedAt(plan.getCompletedAt())
+                .cancelReason(plan.getCancelReason())
                 .createdAt(plan.getCreatedAt())
                 .build();
     }

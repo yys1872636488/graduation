@@ -4,8 +4,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.graduation.common.Result;
 import org.example.graduation.dto.AfterSalesCreateDTO;
+import org.example.graduation.dto.AfterSalesCancelDTO;
 import org.example.graduation.dto.AfterSalesProcessDTO;
 import org.example.graduation.dto.SalesOrderSaveDTO;
+import org.example.graduation.dto.ShipmentCancelDTO;
 import org.example.graduation.dto.ShipmentCreateDTO;
 import org.example.graduation.service.SalesService;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -39,6 +41,13 @@ public class SalesController {
         return Result.success(salesService.createOrder(dto));
     }
 
+    @PutMapping("/sales-orders/{id}")
+    @PreAuthorize("hasAuthority('sales:edit')")
+    public Result<?> updateOrder(@PathVariable Long id,
+                                 @Valid @RequestBody SalesOrderSaveDTO dto) {
+        return Result.success(salesService.updateOrder(id, dto));
+    }
+
     @PostMapping("/sales-orders/{id}/cancel")
     @PreAuthorize("hasAuthority('sales:edit')")
     public Result<?> cancelOrder(@PathVariable Long id) {
@@ -51,6 +60,13 @@ public class SalesController {
     public Result<?> createShipment(@PathVariable Long id,
                                     @Valid @RequestBody ShipmentCreateDTO dto) {
         return Result.success(salesService.createShipment(id, dto));
+    }
+
+    @PostMapping("/shipments/{id}/cancel")
+    @PreAuthorize("hasAuthority('sales:ship')")
+    public Result<?> cancelShipment(@PathVariable Long id,
+                                    @Valid @RequestBody ShipmentCancelDTO dto) {
+        return Result.success(salesService.cancelShipment(id, dto.getReason()));
     }
 
     @GetMapping("/shipments")
@@ -74,6 +90,13 @@ public class SalesController {
     @PreAuthorize("hasAuthority('after-sales:handle')")
     public Result<?> createAfterSales(@Valid @RequestBody AfterSalesCreateDTO dto) {
         return Result.success(salesService.createAfterSales(dto));
+    }
+
+    @PostMapping("/after-sales/{id}/cancel")
+    @PreAuthorize("hasAuthority('after-sales:handle')")
+    public Result<?> cancelAfterSales(@PathVariable Long id,
+                                      @Valid @RequestBody AfterSalesCancelDTO dto) {
+        return Result.success(salesService.cancelAfterSales(id, dto.getReason()));
     }
 
     @PostMapping("/after-sales/{id}/process")

@@ -18,27 +18,27 @@
 
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
-        <el-table-column prop="transactionNo" label="流水号" width="180"/>
-        <el-table-column label="业务类型" width="110">
+        <el-table-column prop="transactionNo" label="流水号" width="150"/>
+        <el-table-column label="业务类型" width="95" align="center">
           <template #default="{row}">
             <el-tag :type="businessMeta(row.businessType).type || 'info'" size="small">
               {{ businessMeta(row.businessType).label }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="方向" width="70">
+        <el-table-column label="方向" width="60" align="center">
           <template #default="{row}">{{ row.direction === 'IN' ? '入库' : '出库' }}</template>
         </el-table-column>
-        <el-table-column prop="warehouseName" label="仓库" width="120"/>
-        <el-table-column label="物料/成品" min-width="160">
+        <el-table-column prop="warehouseName" label="仓库" width="95"/>
+        <el-table-column label="物料/成品" min-width="130" show-overflow-tooltip>
           <template #default="{row}">{{ row.materialName || row.skuCode || '—' }}</template>
         </el-table-column>
-        <el-table-column prop="batchNo" label="批次号" width="180"/>
-        <el-table-column prop="quantity" label="数量" width="90" align="right"/>
-        <el-table-column prop="beforeQuantity" label="变更前" width="90" align="right"/>
-        <el-table-column prop="afterQuantity" label="变更后" width="90" align="right"/>
-        <el-table-column prop="businessNo" label="业务单号" width="170"/>
-        <el-table-column prop="createdAt" label="操作时间" width="165"/>
+        <el-table-column prop="batchNo" label="批次号" width="150"/>
+        <el-table-column prop="quantity" label="数量" width="75" align="right"/>
+        <el-table-column prop="beforeQuantity" label="变更前" width="75" align="right"/>
+        <el-table-column prop="afterQuantity" label="变更后" width="75" align="right"/>
+        <el-table-column prop="businessNo" label="业务单号" width="155"/>
+        <el-table-column prop="createdAt" label="操作时间" width="160"/>
       </el-table>
       <div class="table-footer">
         <el-pagination v-model:current-page="query.page" v-model:page-size="query.size" :total="total"

@@ -32,5 +32,6 @@ public class ProductionPlanVO {
     private BigDecimal remainingQuantity;
     private LocalDateTime releasedAt;
     private LocalDateTime completedAt;
+    private String cancelReason;
     private LocalDateTime createdAt;
 }

@@ -11,6 +11,8 @@ import org.example.graduation.dto.FinishedBatchCreateDTO;
 import org.example.graduation.dto.FinishedInspectionDTO;
 import org.example.graduation.dto.MaterialIssueCreateDTO;
 import org.example.graduation.dto.MaterialIssueItemDTO;
+import org.example.graduation.dto.MaterialReturnDTO;
+import org.example.graduation.dto.MaterialReturnItemDTO;
 import org.example.graduation.dto.ProductionProgressDTO;
 import org.example.graduation.dto.QualityDispositionDTO;
 import org.example.graduation.dto.WorkOrderSaveDTO;
@@ -64,6 +66,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -177,8 +180,11 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         vo.setBatchedQuantity(batched);
         vo.setPendingBatchQuantity(order.getQualifiedQuantity()
                 .subtract(batched).max(BigDecimal.ZERO));
-        vo.setCurrentProcess(progress.isEmpty()
-                ? null : progress.get(progress.size() - 1).getProcessName());
+        ProductionProgressVO latestProgress = progress.stream()
+                .filter(item -> !Integer.valueOf(1).equals(item.getVoided()))
+                .reduce((first, second) -> second)
+                .orElse(null);
+        vo.setCurrentProcess(latestProgress == null ? null : latestProgress.getProcessName());
         vo.setIssueCount(issues.size());
         vo.setInspectionCount(inspections.size());
         vo.setBatchCount(batches.size());
@@ -239,6 +245,64 @@ public class WorkOrderServiceImpl implements WorkOrderService {
 
         if (plan != null) {
             workflowService.syncPlanStatus(plan.getId());
+        }
+        return detail(order.getId());
+    }
+
+    @Override
+    @Transactional
+    public WorkOrderVO update(Long id, WorkOrderSaveDTO dto) {
+        WorkOrder order = workOrderMapper.selectForUpdate(id);
+        if (order == null) {
+            throw new BusinessException("生产工单不存在");
+        }
+        if (!ProductionStatus.WO_PENDING.equals(order.getStatus())) {
+            throw new BusinessException("只有待生产状态的工单可以编辑");
+        }
+        Long issueCount = issueMapper.selectCount(new LambdaQueryWrapper<MaterialIssue>()
+                .eq(MaterialIssue::getWorkOrderId, id));
+        if (issueCount != null && issueCount > 0) {
+            throw new BusinessException("工单已领料，不能修改；如需调整请先处理领料记录");
+        }
+
+        Product product = productMapper.selectById(dto.getProductId());
+        ProductSku sku = skuMapper.selectById(dto.getSkuId());
+        validateProductSku(product, sku, dto.getProductId(), dto.getSkuId());
+
+        if (order.getPlanId() != null) {
+            ProductionPlan plan = planMapper.selectById(order.getPlanId());
+            if (plan != null) {
+                BigDecimal consumed = workOrderMapper.selectList(
+                                new LambdaQueryWrapper<WorkOrder>()
+                                        .eq(WorkOrder::getPlanId, plan.getId())
+                                        .ne(WorkOrder::getId, order.getId()))
+                        .stream()
+                        .filter(item -> !ProductionStatus.WO_CANCELLED.equals(item.getStatus()))
+                        .map(WorkOrder::getPlannedQuantity)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                if (consumed.add(dto.getPlannedQuantity())
+                        .compareTo(plan.getPlannedQuantity()) > 0) {
+                    throw new BusinessException("累计工单数量不能超过计划数量");
+                }
+            }
+        }
+        if (dto.getExpectedEndDate() != null && dto.getStartDate() != null
+                && dto.getExpectedEndDate().isBefore(dto.getStartDate())) {
+            throw new BusinessException("预计完成日期不能早于开始日期");
+        }
+
+        order.setProductId(dto.getProductId());
+        order.setSkuId(dto.getSkuId());
+        order.setPlannedQuantity(dto.getPlannedQuantity());
+        order.setManager(dto.getManager() == null ? "" : dto.getManager());
+        order.setStartDate(dto.getStartDate());
+        order.setExpectedEndDate(dto.getExpectedEndDate());
+        order.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
+        workOrderMapper.updateById(order);
+        workflowService.event("WORK_ORDER", order.getId(), order.getStatus(),
+                "编辑工单信息");
+        if (order.getPlanId() != null) {
+            workflowService.syncPlanStatus(order.getPlanId());
         }
         return detail(order.getId());
     }
@@ -341,6 +405,62 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     }
 
     @Override
+    @Transactional
+    public MaterialIssueVO returnIssue(Long issueId, MaterialReturnDTO dto) {
+        MaterialIssue issue = issueMapper.selectById(issueId);
+        if (issue == null) {
+            throw new BusinessException("领料单不存在");
+        }
+        if ("RETURNED".equals(issue.getStatus())) {
+            throw new BusinessException("该领料单已全部退料");
+        }
+        WorkOrder order = requireOrder(issue.getWorkOrderId());
+        if (ProductionStatus.WO_COMPLETED.equals(order.getStatus())) {
+            throw new BusinessException("工单已完成，不能退料");
+        }
+
+        List<MaterialIssueItem> items = issueItemMapper.selectList(
+                new LambdaQueryWrapper<MaterialIssueItem>()
+                        .eq(MaterialIssueItem::getIssueId, issueId));
+        Map<Long, MaterialIssueItem> itemMap = items.stream()
+                .collect(Collectors.toMap(MaterialIssueItem::getId, item -> item));
+        Set<Long> seen = new HashSet<>();
+        for (MaterialReturnItemDTO itemDto : dto.getItems()) {
+            if (!seen.add(itemDto.getIssueItemId())) {
+                throw new BusinessException("退料明细重复");
+            }
+            MaterialIssueItem item = itemMap.get(itemDto.getIssueItemId());
+            if (item == null) {
+                throw new BusinessException("退料明细不属于该领料单");
+            }
+            BigDecimal returned = item.getReturnedQuantity() == null
+                    ? BigDecimal.ZERO : item.getReturnedQuantity();
+            BigDecimal returnable = item.getQuantity().subtract(returned);
+            if (itemDto.getQuantity().compareTo(returnable) > 0) {
+                throw new BusinessException("退料数量不能超过可退数量");
+            }
+            item.setReturnedQuantity(returned.add(itemDto.getQuantity()));
+            issueItemMapper.updateById(item);
+            inventoryService.returnMaterial(item.getMaterialBatchId(), itemDto.getQuantity(),
+                    issue.getIssueNo(), "生产退料：" + dto.getReason().trim());
+        }
+
+        List<MaterialIssueItem> updated = issueItemMapper.selectList(
+                new LambdaQueryWrapper<MaterialIssueItem>()
+                        .eq(MaterialIssueItem::getIssueId, issueId));
+        boolean allReturned = updated.stream().allMatch(item ->
+                item.getReturnedQuantity() != null
+                        && item.getReturnedQuantity().compareTo(item.getQuantity()) >= 0);
+        issue.setStatus(allReturned ? "RETURNED" : "PARTIALLY_RETURNED");
+        issueMapper.updateById(issue);
+
+        return loadIssuesForOrder(issue.getWorkOrderId()).stream()
+                .filter(vo -> vo.getId().equals(issueId))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("领料单查询失败"));
+    }
+
+    @Override
     public Page<MaterialIssueVO> listIssues(Integer page, Integer size,
                                             String keyword, Long workOrderId) {
         Page<MaterialIssue> issuePage = issueMapper.selectPage(new Page<>(page, size),
@@ -413,6 +533,70 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         }
         workflowService.syncPlanStatus(order.getPlanId());
         return toProgressVO(progress, order.getWorkOrderNo());
+    }
+
+    @Override
+    @Transactional
+    public void voidProgress(Long workOrderId, Long progressId, String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new BusinessException("请填写撤销原因");
+        }
+        if (reason.trim().length() > 200) {
+            throw new BusinessException("撤销原因不能超过200个字符");
+        }
+        WorkOrder order = workOrderMapper.selectForUpdate(workOrderId);
+        if (order == null) {
+            throw new BusinessException("生产工单不存在");
+        }
+        if (!ProductionStatus.WO_IN_PROGRESS.equals(order.getStatus())
+                && !ProductionStatus.WO_PENDING_QC.equals(order.getStatus())) {
+            throw new BusinessException("当前工单状态不能撤销报工");
+        }
+        ProductionProgress progress = progressMapper.selectById(progressId);
+        if (progress == null || !workOrderId.equals(progress.getWorkOrderId())) {
+            throw new BusinessException("报工记录不存在");
+        }
+        if (Integer.valueOf(1).equals(progress.getVoided())) {
+            throw new BusinessException("该报工记录已撤销");
+        }
+        Long inspectionCount = inspectionMapper.selectCount(new LambdaQueryWrapper<FinishedInspection>()
+                .eq(FinishedInspection::getWorkOrderId, workOrderId));
+        if (inspectionCount != null && inspectionCount > 0) {
+            throw new BusinessException("工单已开始成品质检，不能撤销报工");
+        }
+
+        List<ProductionProgress> active = progressMapper.selectList(
+                new LambdaQueryWrapper<ProductionProgress>()
+                        .eq(ProductionProgress::getWorkOrderId, workOrderId)
+                        .eq(ProductionProgress::getVoided, 0)
+                        .orderByDesc(ProductionProgress::getId));
+        if (active.isEmpty() || !active.get(0).getId().equals(progressId)) {
+            throw new BusinessException("只能撤销最后一条报工记录");
+        }
+
+        progress.setVoided(1);
+        progress.setVoidReason(reason.trim());
+        progress.setVoidedBy(currentUserProvider.getUserId());
+        progress.setVoidedAt(LocalDateTime.now());
+        progressMapper.updateById(progress);
+
+        BigDecimal remaining = active.size() > 1
+                ? active.get(1).getCompletedQuantity()
+                : BigDecimal.ZERO;
+        String from = order.getStatus();
+        order.setCompletedQuantity(remaining);
+        if (ProductionStatus.WO_PENDING_QC.equals(order.getStatus())) {
+            order.setStatus(ProductionStatus.WO_IN_PROGRESS);
+            order.setActualEndTime(null);
+            workOrderMapper.updateById(order);
+            workflowService.log("WORK_ORDER", order.getId(), from,
+                    ProductionStatus.WO_IN_PROGRESS, "撤销报工，退回生产中：" + reason.trim());
+        } else {
+            workOrderMapper.updateById(order);
+            workflowService.event("WORK_ORDER", order.getId(), from,
+                    "撤销报工：" + reason.trim());
+        }
+        workflowService.syncPlanStatus(order.getPlanId());
     }
 
     @Override
@@ -723,6 +907,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                     .materialCode(material == null ? null : material.getMaterialCode())
                     .materialName(material == null ? null : material.getName())
                     .quantity(item.getQuantity())
+                    .returnedQuantity(item.getReturnedQuantity())
                     .unit(item.getUnit())
                     .remark(item.getRemark())
                     .build();
@@ -763,6 +948,9 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 .progressPercent(progress.getProgressPercent())
                 .recorder(progress.getRecorder())
                 .remark(progress.getRemark())
+                .voided(progress.getVoided())
+                .voidReason(progress.getVoidReason())
+                .voidedAt(progress.getVoidedAt())
                 .createdAt(progress.getCreatedAt())
                 .build();
     }
@@ -940,7 +1128,8 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         }
         List<ProductionProgress> list = progressMapper.selectList(
                 new LambdaQueryWrapper<ProductionProgress>()
-                        .in(ProductionProgress::getWorkOrderId, orderIds));
+                        .in(ProductionProgress::getWorkOrderId, orderIds)
+                        .eq(ProductionProgress::getVoided, 0));
         Map<Long, ProductionProgress> latest = new HashMap<>();
         for (ProductionProgress item : list) {
             ProductionProgress current = latest.get(item.getWorkOrderId());

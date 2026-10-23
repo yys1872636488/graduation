@@ -16,6 +16,9 @@ public final class InventoryConstants {
 
     public static final String MATERIAL_INBOUND = "MATERIAL_INBOUND";
     public static final String MATERIAL_ISSUE = "MATERIAL_ISSUE";
+    public static final String MATERIAL_RETURN = "MATERIAL_RETURN";
     public static final String FINISHED_INBOUND = "FINISHED_INBOUND";
     public static final String SALES_OUTBOUND = "SALES_OUTBOUND";
+    public static final String SALES_RETURN = "SALES_RETURN";
+    public static final String INVENTORY_ADJUST = "INVENTORY_ADJUST";
 }

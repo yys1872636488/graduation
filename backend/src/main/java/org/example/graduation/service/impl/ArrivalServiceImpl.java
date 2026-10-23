@@ -116,6 +116,7 @@ public class ArrivalServiceImpl implements ArrivalService {
         arrival.setUnit(item.getUnit());
         arrival.setArrivalDate(dto.getArrivalDate());
         arrival.setSupplierBatchNo(dto.getSupplierBatchNo() == null ? "" : dto.getSupplierBatchNo());
+        arrival.setStatus(ProcurementStatus.ARRIVAL_RECEIVED);
         arrival.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
         arrival.setCreatedBy(currentUserProvider.getUserId());
         arrivalMapper.insert(arrival);
@@ -145,6 +146,52 @@ public class ArrivalServiceImpl implements ArrivalService {
                 supplierMapper.selectById(order.getSupplierId()), batch);
     }
 
+    @Override
+    @Transactional
+    public ArrivalVO cancel(Long id, String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new BusinessException("请填写撤销原因");
+        }
+        if (reason.trim().length() > 200) {
+            throw new BusinessException("撤销原因不能超过200个字符");
+        }
+        ArrivalRecord arrival = arrivalMapper.selectById(id);
+        if (arrival == null) {
+            throw new BusinessException("到货单不存在");
+        }
+        if (ProcurementStatus.ARRIVAL_CANCELLED.equals(arrival.getStatus())) {
+            throw new BusinessException("该到货单已撤销");
+        }
+        PurchaseOrder order = orderMapper.selectForUpdate(arrival.getOrderId());
+        if (order == null) {
+            throw new BusinessException("采购订单不存在");
+        }
+        MaterialBatch batch = batchMapper.selectOne(new LambdaQueryWrapper<MaterialBatch>()
+                .eq(MaterialBatch::getArrivalId, id)
+                .last("LIMIT 1"));
+        if (batch == null) {
+            throw new BusinessException("到货批次不存在");
+        }
+        if (!ProcurementStatus.PENDING_INSPECTION.equals(batch.getInspectionStatus())) {
+            throw new BusinessException("批次已开始检验或已入库，不能撤销到货");
+        }
+
+        PurchaseOrderItem item = itemMapper.selectForUpdate(arrival.getOrderItemId());
+        if (item != null) {
+            BigDecimal received = item.getReceivedQuantity() == null
+                    ? BigDecimal.ZERO : item.getReceivedQuantity();
+            item.setReceivedQuantity(received.subtract(arrival.getQuantity()).max(BigDecimal.ZERO));
+            itemMapper.updateById(item);
+        }
+        batchMapper.deleteById(batch.getId());
+        arrival.setStatus(ProcurementStatus.ARRIVAL_CANCELLED);
+        arrival.setCancelReason(reason.trim());
+        arrivalMapper.updateById(arrival);
+        refreshOrderStatus(order);
+        return toVO(arrival, order, materialMapper.selectById(arrival.getMaterialId()),
+                supplierMapper.selectById(arrival.getSupplierId()), null);
+    }
+
     private void refreshOrderStatus(PurchaseOrder order) {
         List<PurchaseOrderItem> items = itemMapper.selectList(
                 new LambdaQueryWrapper<PurchaseOrderItem>()
@@ -154,9 +201,18 @@ public class ArrivalServiceImpl implements ArrivalService {
                     ? BigDecimal.ZERO : item.getReceivedQuantity();
             return received.compareTo(item.getQuantity()) >= 0;
         });
-        order.setStatus(allReceived
-                ? ProcurementStatus.COMPLETED
-                : ProcurementStatus.PARTIAL_RECEIVED);
+        boolean noneReceived = items.stream().allMatch(item -> {
+            BigDecimal received = item.getReceivedQuantity() == null
+                    ? BigDecimal.ZERO : item.getReceivedQuantity();
+            return received.compareTo(BigDecimal.ZERO) <= 0;
+        });
+        if (allReceived) {
+            order.setStatus(ProcurementStatus.COMPLETED);
+        } else if (noneReceived) {
+            order.setStatus(ProcurementStatus.SUBMITTED);
+        } else {
+            order.setStatus(ProcurementStatus.PARTIAL_RECEIVED);
+        }
         orderMapper.updateById(order);
     }
 
@@ -176,6 +232,8 @@ public class ArrivalServiceImpl implements ArrivalService {
                 .unit(arrival.getUnit())
                 .arrivalDate(arrival.getArrivalDate())
                 .supplierBatchNo(arrival.getSupplierBatchNo())
+                .status(arrival.getStatus())
+                .cancelReason(arrival.getCancelReason())
                 .batchId(batch == null ? null : batch.getId())
                 .batchNo(batch == null ? null : batch.getBatchNo())
                 .remark(arrival.getRemark())

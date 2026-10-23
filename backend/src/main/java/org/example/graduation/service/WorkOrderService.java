@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.example.graduation.dto.FinishedBatchCreateDTO;
 import org.example.graduation.dto.FinishedInspectionDTO;
 import org.example.graduation.dto.MaterialIssueCreateDTO;
+import org.example.graduation.dto.MaterialReturnDTO;
 import org.example.graduation.dto.ProductionProgressDTO;
 import org.example.graduation.dto.QualityDispositionDTO;
 import org.example.graduation.dto.WorkOrderSaveDTO;
@@ -25,15 +26,21 @@ public interface WorkOrderService {
 
     WorkOrderVO create(WorkOrderSaveDTO dto);
 
+    WorkOrderVO update(Long id, WorkOrderSaveDTO dto);
+
     void start(Long id);
 
     void cancel(Long id, String reason);
 
     MaterialIssueVO createIssue(Long workOrderId, MaterialIssueCreateDTO dto);
 
+    MaterialIssueVO returnIssue(Long issueId, MaterialReturnDTO dto);
+
     Page<MaterialIssueVO> listIssues(Integer page, Integer size, String keyword, Long workOrderId);
 
     ProductionProgressVO addProgress(Long workOrderId, ProductionProgressDTO dto);
+
+    void voidProgress(Long workOrderId, Long progressId, String reason);
 
     FinishedInspectionVO addInspection(Long workOrderId, FinishedInspectionDTO dto);
 

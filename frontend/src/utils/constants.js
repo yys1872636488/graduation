@@ -183,8 +183,11 @@ export const INVENTORY_ITEM_TYPES = {
 export const INVENTORY_BUSINESS_TYPES = {
   MATERIAL_INBOUND: { label: '原材料入库', type: 'success' },
   MATERIAL_ISSUE: { label: '生产领料', type: 'warning' },
+  MATERIAL_RETURN: { label: '生产退料', type: 'success' },
   FINISHED_INBOUND: { label: '成品入库', type: 'success' },
   SALES_OUTBOUND: { label: '销售出库', type: 'primary' },
+  SALES_RETURN: { label: '销售退回', type: 'success' },
+  INVENTORY_ADJUST: { label: '库存调整', type: 'info' },
 }
 
 /** 销售订单状态 */
@@ -212,4 +215,5 @@ export const AFTER_SALES_STATUS = {
   PENDING_ACCEPTANCE: { label: '待验收', type: 'warning' },
   COMPLETED: { label: '已完成', type: 'success' },
   CLOSED: { label: '已关闭', type: 'info' },
+  CANCELLED: { label: '已撤销', type: 'info' },
 }

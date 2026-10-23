@@ -102,6 +102,17 @@ public class ProductionWorkflowService {
         logMapper.insert(log);
     }
 
+    public void event(String bizType, Long bizId, String status, String remark) {
+        ProductionStatusLog log = new ProductionStatusLog();
+        log.setBizType(bizType);
+        log.setBizId(bizId);
+        log.setFromStatus("");
+        log.setToStatus(status);
+        log.setOperatorId(currentUserProvider.getUserId());
+        log.setRemark(remark == null ? "" : remark);
+        logMapper.insert(log);
+    }
+
     public List<ProductionStatusLogVO> logs(String bizType, Long bizId) {
         List<ProductionStatusLog> logs = logMapper.selectList(
                 new LambdaQueryWrapper<ProductionStatusLog>()

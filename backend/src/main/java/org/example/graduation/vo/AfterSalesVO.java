@@ -26,6 +26,7 @@ public class AfterSalesVO {
     private String description;
     private LocalDate applyDate;
     private String status;
+    private String cancelReason;
     private String conclusion;
     private String acceptanceResult;
     private String handler;

@@ -25,13 +25,26 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="shipmentNo" label="发货单号" width="180"/>
-        <el-table-column prop="orderNo" label="销售订单" width="180"/>
-        <el-table-column prop="customerName" label="客户" min-width="140" show-overflow-tooltip/>
-        <el-table-column prop="shipmentDate" label="发货日期" width="110"/>
-        <el-table-column prop="logisticsNo" label="物流单号" min-width="140"><template #default="{row}">{{ row.logisticsNo || '—' }}</template></el-table-column>
-        <el-table-column prop="operator" label="经办人" width="100"><template #default="{row}">{{ row.operator || '—' }}</template></el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="165"/>
+        <el-table-column prop="shipmentNo" label="发货单号" width="165"/>
+        <el-table-column prop="orderNo" label="销售订单" width="165"/>
+        <el-table-column prop="customerName" label="客户" min-width="110" show-overflow-tooltip/>
+        <el-table-column prop="shipmentDate" label="发货日期" width="100" align="center"/>
+        <el-table-column prop="logisticsNo" label="物流单号" min-width="120"><template #default="{row}">{{ row.logisticsNo || '—' }}</template></el-table-column>
+        <el-table-column prop="operator" label="经办人" width="90" align="center"><template #default="{row}">{{ row.operator || '—' }}</template></el-table-column>
+        <el-table-column prop="createdAt" label="创建时间" width="155" align="center"/>
+        <el-table-column label="状态" width="90" align="center">
+          <template #default="{row}">
+            <el-tag :type="row.status === 'SHIPPED' ? 'success' : 'info'" size="small">
+              {{ row.status === 'SHIPPED' ? '已发货' : '已撤销' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="80" fixed="right">
+          <template #default="{row}">
+            <el-button v-if="row.status === 'SHIPPED' && has('sales:ship')" link type="danger"
+                       @click="cancelShipmentRow(row)">撤销</el-button>
+          </template>
+        </el-table-column>
       </el-table>
       <div class="table-footer">
         <el-pagination v-model:current-page="query.page" v-model:page-size="query.size" :total="total"
@@ -58,7 +71,7 @@
         </el-row>
         <el-row :gutter="16">
           <el-col :span="12"><el-form-item label="物流单号"><el-input v-model="form.logisticsNo"/></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="经办人"><el-input v-model="form.operator"/></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="经办人" prop="operator"><el-input v-model="form.operator" maxlength="50" placeholder="默认当前登录人，可修改"/></el-form-item></el-col>
         </el-row>
         <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" :rows="2"/></el-form-item>
         <el-form-item label="发货明细">
@@ -89,13 +102,14 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { listShipments, createShipment, listSalesOrders, getSalesOrder } from '@/api/sales'
+import { listShipments, createShipment, cancelShipment, listSalesOrders, getSalesOrder } from '@/api/sales'
 import { listFinishedBatches } from '@/api/production'
 
 const userStore = useUserStore()
 const has = permission => userStore.hasPermission(permission)
+const operatorName = () => userStore.userInfo?.realName || userStore.userInfo?.username || ''
 
 const loading = ref(false), saving = ref(false)
 const data = ref([]), total = ref(0)
@@ -106,6 +120,10 @@ const form = reactive({ orderId: null, shipmentDate: '', logisticsNo: '', operat
 const rules = {
   orderId: [{ required: true, message: '请选择销售订单', trigger: 'change' }],
   shipmentDate: [{ required: true, message: '请选择发货日期', trigger: 'change' }],
+  operator: [
+    { required: true, message: '请填写经办人', trigger: 'blur' },
+    { max: 50, message: '经办人不能超过50个字符', trigger: 'blur' },
+  ],
 }
 
 function today() { const d = new Date(); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}` }
@@ -121,6 +139,27 @@ async function fetch() {
 function search() { query.page = 1; fetch() }
 function resetQuery() { query.keyword = ''; query.page = 1; fetch() }
 
+async function cancelShipmentRow(row) {
+  const result = await ElMessageBox.prompt(
+    `确定撤销发货单「${row.shipmentNo}」？撤销后成品库存将回补，销售订单状态会重新计算。`,
+    '撤销发货',
+    {
+      confirmButtonText: '确认撤销',
+      cancelButtonText: '取消',
+      type: 'warning',
+      inputPlaceholder: '撤销原因（必填，最多200字）',
+      inputValidator: value => {
+        if (!value || !value.trim()) return '请填写撤销原因'
+        return value.trim().length <= 200 || '撤销原因不能超过200个字符'
+      },
+    },
+  ).catch(() => null)
+  if (!result) return
+  await cancelShipment(row.id, result.value.trim())
+  ElMessage.success('发货已撤销，库存已回补')
+  fetch()
+}
+
 async function openCreate() {
   const [orderRes, batchRes] = await Promise.all([
     listSalesOrders({ page: 1, size: 1000 }),
@@ -128,7 +167,7 @@ async function openCreate() {
   ])
   orders.value = (orderRes.data.records || []).filter(o => ['PENDING_SHIPMENT', 'PARTIAL_SHIPPED'].includes(o.status))
   availableBatches.value = batchRes.data.records || []
-  form.orderId = null; form.shipmentDate = today(); form.logisticsNo = ''; form.operator = ''; form.remark = ''; form.items = []
+  form.orderId = null; form.shipmentDate = today(); form.logisticsNo = ''; form.operator = operatorName(); form.remark = ''; form.items = []
   formVisible.value = true
 }
 function resetForm() { formRef.value?.clearValidate() }

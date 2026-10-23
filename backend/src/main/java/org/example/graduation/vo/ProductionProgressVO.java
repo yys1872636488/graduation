@@ -24,5 +24,8 @@ public class ProductionProgressVO {
     private BigDecimal progressPercent;
     private String recorder;
     private String remark;
+    private Integer voided;
+    private String voidReason;
+    private LocalDateTime voidedAt;
     private LocalDateTime createdAt;
 }

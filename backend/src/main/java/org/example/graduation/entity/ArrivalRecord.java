@@ -25,6 +25,8 @@ public class ArrivalRecord {
     private String unit;
     private LocalDate arrivalDate;
     private String supplierBatchNo;
+    private String status;
+    private String cancelReason;
     private String remark;
     private Long createdBy;
     private LocalDateTime createdAt;

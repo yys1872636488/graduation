@@ -18,34 +18,42 @@
     </div>
 
     <div class="table-card" style="margin-top:16px">
-      <el-table :data="data" v-loading="loading" stripe>
-        <el-table-column prop="planNo" label="计划号" width="170"/>
-        <el-table-column prop="productName" label="产品" min-width="130" show-overflow-tooltip/>
-        <el-table-column prop="skuCode" label="SKU" width="150"/>
-        <el-table-column prop="plannedQuantity" label="计划数量" width="90" align="right"/>
-        <el-table-column label="已生成/剩余" width="130" align="right">
+      <el-table class="plan-table" :data="data" v-loading="loading" stripe>
+        <el-table-column prop="planNo" label="计划号" min-width="140"/>
+        <el-table-column prop="productName" label="产品" min-width="90" show-overflow-tooltip/>
+        <el-table-column prop="skuCode" label="SKU" min-width="150"/>
+        <el-table-column prop="plannedQuantity" label="计划数量" min-width="75" align="right"/>
+        <el-table-column label="已生成/剩余" min-width="95" align="right">
           <template #default="{row}">
             {{ row.workOrderQuantity ?? 0 }} / {{ row.remainingQuantity ?? row.plannedQuantity }}
           </template>
         </el-table-column>
-        <el-table-column prop="workOrderCount" label="工单数" width="80" align="center"/>
-        <el-table-column prop="startDate" label="开始日期" width="110"/>
-        <el-table-column label="结束日期" width="110"><template #default="{row}">{{ row.endDate || '—' }}</template></el-table-column>
-        <el-table-column prop="priority" label="优先级" width="90">
-          <template #default="{row}">{{ priorityLabel(row.priority) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column prop="workOrderCount" label="工单数" min-width="62" align="center"/>
+        <el-table-column label="状态" min-width="100" align="center">
           <template #default="{row}"><el-tag :type="statusMeta(row.status).type" size="small">{{ statusMeta(row.status).label }}</el-tag></template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column prop="priority" label="优先级" min-width="62" align="center">
+          <template #default="{row}">{{ priorityLabel(row.priority) }}</template>
+        </el-table-column>
+        <el-table-column prop="startDate" label="开始日期" min-width="98" align="center"/>
+        <el-table-column label="结束日期" min-width="98" align="center"><template #default="{row}">{{ row.endDate || '—' }}</template></el-table-column>
+        <el-table-column label="操作" width="145" fixed="right">
           <template #default="{row}">
-            <el-button v-if="row.status==='DRAFT' && has('production:plan:edit')" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-if="canRelease(row) && has('production:plan:release')" link type="success" @click="openRelease(row)">
-              {{ row.status === 'DRAFT' ? '下达' : '追加工单' }}
-            </el-button>
-            <el-button v-if="row.workOrderCount > 0" link type="primary" @click="goWorkOrders(row)">查看工单</el-button>
-            <el-button link type="info" @click="openLogs(row)">轨迹</el-button>
-            <el-button v-if="['DRAFT','RELEASED'].includes(row.status) && has('production:plan:edit')" link type="danger" @click="cancel(row)">取消</el-button>
+            <div class="op-cell">
+              <el-button v-if="primaryAction(row)" link :type="primaryAction(row).type"
+                         @click="runAction(primaryAction(row).key, row)">{{ primaryAction(row).label }}</el-button>
+              <el-dropdown v-if="moreActions(row).length" trigger="click" @command="cmd => runAction(cmd, row)">
+                <el-button link type="primary">
+                  更多<el-icon class="el-icon--right"><ArrowDown/></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-for="action in moreActions(row)" :key="action.key" :command="action.key"
+                                      :class="{ 'danger-item': action.type === 'danger' }">{{ action.label }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -109,6 +117,38 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="adjustVisible" title="变更生产计划" width="520px" @closed="adjustRow = null">
+      <el-descriptions v-if="adjustRow" :column="1" border>
+        <el-descriptions-item label="计划号">{{ adjustRow.planNo }}</el-descriptions-item>
+        <el-descriptions-item label="已生成工单">{{ adjustRow.workOrderQuantity ?? 0 }}</el-descriptions-item>
+      </el-descriptions>
+      <el-form label-width="110px" style="margin-top:16px">
+        <el-form-item label="计划数量" required>
+          <el-input-number v-model="adjustForm.plannedQuantity"
+                           :min="Number(adjustRow?.workOrderQuantity || 0.01)"
+                           :precision="2" :controls="false" style="width:180px"/>
+          <span class="muted">不能小于已生成工单数量</span>
+        </el-form-item>
+        <el-form-item label="结束日期">
+          <el-date-picker v-model="adjustForm.endDate" type="date" value-format="YYYY-MM-DD" style="width:180px"/>
+        </el-form-item>
+        <el-form-item label="优先级">
+          <el-radio-group v-model="adjustForm.priority">
+            <el-radio value="LOW">低</el-radio>
+            <el-radio value="NORMAL">普通</el-radio>
+            <el-radio value="HIGH">高</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="adjustForm.remark" type="textarea" :rows="2"/>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="adjustVisible=false">取消</el-button>
+        <el-button type="primary" :loading="adjustSaving" @click="submitAdjust">保存变更</el-button>
+      </template>
+    </el-dialog>
+
     <el-drawer v-model="logVisible" title="计划状态轨迹" size="520px">
       <el-table :data="logs" size="small" border>
         <el-table-column label="时间" width="165"><template #default="{row}">{{ row.createdAt }}</template></el-table-column>
@@ -131,7 +171,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { PRODUCTION_PLAN_STATUS } from '@/utils/constants'
 import {
-  listProductionPlans, createProductionPlan, updateProductionPlan,
+  listProductionPlans, createProductionPlan, updateProductionPlan, adjustProductionPlan,
   releaseProductionPlan, cancelProductionPlan, getProductionPlanStatusLogs,
 } from '@/api/production'
 import { listProducts } from '@/api/product'
@@ -156,6 +196,8 @@ const rules = {
 
 const releaseVisible = ref(false), releasePlan = ref(null), releaseQuantity = ref(1)
 const logVisible = ref(false), logs = ref([])
+const adjustVisible = ref(false), adjustRow = ref(null), adjustSaving = ref(false)
+const adjustForm = reactive({ plannedQuantity: 0, endDate: '', priority: 'NORMAL', remark: '' })
 
 const filteredSkus = computed(() => skus.value.filter(s => !form.productId || s.productId === form.productId))
 
@@ -166,6 +208,45 @@ function canRelease(row) {
   if (row.status === 'DRAFT') return true
   return ['RELEASED', 'IN_PROGRESS'].includes(row.status)
     && Number(row.remainingQuantity || 0) > 0
+}
+
+// 操作列：当前状态的主操作平铺，其余收进“更多”
+function rowActions(row) {
+  const actions = []
+  if (canRelease(row) && has('production:plan:release')) {
+    actions.push({ key: 'release', label: row.status === 'DRAFT' ? '下达' : '追加工单', type: 'success' })
+  }
+  if (row.workOrderCount > 0) {
+    actions.push({ key: 'orders', label: '查看工单', type: 'primary' })
+  }
+  if (['RELEASED', 'IN_PROGRESS'].includes(row.status) && has('production:plan:edit')) {
+    actions.push({ key: 'adjust', label: '变更计划', type: 'primary' })
+  }
+  if (row.status === 'DRAFT' && has('production:plan:edit')) {
+    actions.push({ key: 'edit', label: '编辑', type: 'primary' })
+  }
+  actions.push({ key: 'logs', label: '轨迹', type: 'info' })
+  if (['DRAFT', 'RELEASED'].includes(row.status) && has('production:plan:edit')) {
+    actions.push({ key: 'cancel', label: '取消', type: 'danger' })
+  }
+  return actions
+}
+function primaryAction(row) {
+  return rowActions(row)[0] || null
+}
+function moreActions(row) {
+  return rowActions(row).slice(1)
+}
+function runAction(key, row) {
+  const handlers = {
+    release: openRelease,
+    adjust: openAdjust,
+    orders: goWorkOrders,
+    edit: openEdit,
+    logs: openLogs,
+    cancel,
+  }
+  handlers[key]?.(row)
 }
 
 async function fetch() {
@@ -234,20 +315,63 @@ async function confirmRelease() {
 function goWorkOrders(row) {
   router.push({ path: '/production/orders', query: { planId: row.id } })
 }
+function openAdjust(row) {
+  adjustRow.value = row
+  adjustForm.plannedQuantity = Number(row.plannedQuantity)
+  adjustForm.endDate = row.endDate || ''
+  adjustForm.priority = row.priority || 'NORMAL'
+  adjustForm.remark = row.remark || ''
+  adjustVisible.value = true
+}
+async function submitAdjust() {
+  const consumed = Number(adjustRow.value?.workOrderQuantity || 0)
+  if (!adjustForm.plannedQuantity || Number(adjustForm.plannedQuantity) < consumed) {
+    ElMessage.warning(`计划数量不能小于已生成工单数量 ${consumed}`)
+    return
+  }
+  adjustSaving.value = true
+  try {
+    await adjustProductionPlan(adjustRow.value.id, {
+      plannedQuantity: adjustForm.plannedQuantity,
+      endDate: adjustForm.endDate || null,
+      priority: adjustForm.priority,
+      remark: adjustForm.remark,
+    })
+    ElMessage.success('计划已变更')
+    adjustVisible.value = false
+    fetch()
+  } finally { adjustSaving.value = false }
+}
 async function openLogs(row) {
   const r = await getProductionPlanStatusLogs(row.id)
   logs.value = r.data || []
   logVisible.value = true
 }
 async function cancel(row) {
-  const ok = await ElMessageBox.confirm(`确定取消计划「${row.planNo}」？未开工工单会同步取消。`, '取消确认', { type: 'warning' }).catch(() => false)
-  if (!ok) return
-  await cancelProductionPlan(row.id); ElMessage.success('计划已取消'); fetch()
+  const result = await ElMessageBox.prompt(
+    `确定取消计划「${row.planNo}」？未开工工单会同步取消，请填写取消原因。`,
+    '取消确认',
+    {
+      confirmButtonText: '确认取消',
+      cancelButtonText: '取消',
+      type: 'warning',
+      inputPlaceholder: '取消原因（必填，最多200字）',
+      inputValidator: value => {
+        if (!value || !value.trim()) return '请填写取消原因'
+        return value.trim().length <= 200 || '取消原因不能超过200个字符'
+      },
+    },
+  ).catch(() => null)
+  if (!result) return
+  await cancelProductionPlan(row.id, result.value.trim())
+  ElMessage.success('计划已取消')
+  fetch()
 }
 onMounted(fetch)
 </script>
 
 <style scoped>
+.plan-table :deep(.cell) { padding: 0 10px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--spacing-lg); }
 .page-header h2 { margin: 0; }
 .table-footer { display: flex; justify-content: flex-end; margin-top: var(--spacing-md); }

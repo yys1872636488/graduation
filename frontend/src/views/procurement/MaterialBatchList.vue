@@ -23,28 +23,27 @@
 
     <div class="table-card" style="margin-top:16px">
       <el-table :data="data" v-loading="loading" stripe>
-        <el-table-column prop="batchNo" label="批次号" width="170"/>
-        <el-table-column label="原材料" min-width="150" show-overflow-tooltip>
+        <el-table-column prop="batchNo" label="批次号" width="160"/>
+        <el-table-column label="原材料" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">{{ row.materialCode }} {{ row.materialName }}</template>
         </el-table-column>
-        <el-table-column prop="supplierName" label="供应商" min-width="140" show-overflow-tooltip/>
-        <el-table-column prop="orderNo" label="来源订单" width="170"/>
-        <el-table-column label="到货数量" width="110" align="right">
+        <el-table-column prop="supplierName" label="供应商" min-width="110" show-overflow-tooltip/>
+        <el-table-column prop="orderNo" label="来源订单" width="160"/>
+        <el-table-column label="到货数量" width="100" align="right">
           <template #default="{ row }">{{ row.quantity }} {{ row.unit }}</template>
         </el-table-column>
-        <el-table-column prop="arrivalDate" label="到货日期" width="110"/>
-        <el-table-column prop="supplierBatchNo" label="供应商批次号" min-width="140" show-overflow-tooltip>
+        <el-table-column prop="arrivalDate" label="到货日期" width="100" align="center"/>
+        <el-table-column prop="supplierBatchNo" label="供应商批次号" min-width="110" show-overflow-tooltip>
           <template #default="{ row }">{{ row.supplierBatchNo || '—' }}</template>
         </el-table-column>
-        <el-table-column label="检验状态" width="100">
+        <el-table-column label="检验状态" width="90" align="center">
           <template #default="{ row }">
             <el-tag :type="statusMeta(row.inspectionStatus).type" size="small">
               {{ statusMeta(row.inspectionStatus).label }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="165"/>
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column label="操作" width="75" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
           </template>

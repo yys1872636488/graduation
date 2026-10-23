@@ -3,6 +3,8 @@ package org.example.graduation.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.graduation.common.Result;
+import org.example.graduation.dto.ProductionPlanAdjustDTO;
+import org.example.graduation.dto.ProductionPlanCancelDTO;
 import org.example.graduation.dto.ProductionPlanReleaseDTO;
 import org.example.graduation.dto.ProductionPlanSaveDTO;
 import org.example.graduation.service.ProductionPlanService;
@@ -38,6 +40,13 @@ public class ProductionPlanController {
         return Result.success(productionPlanService.update(id, dto));
     }
 
+    @PutMapping("/{id}/adjust")
+    @PreAuthorize("hasAuthority('production:plan:edit')")
+    public Result<?> adjust(@PathVariable Long id,
+                            @Valid @RequestBody ProductionPlanAdjustDTO dto) {
+        return Result.success(productionPlanService.adjust(id, dto));
+    }
+
     @PostMapping("/{id}/release")
     @PreAuthorize("hasAuthority('production:plan:release')")
     public Result<?> release(@PathVariable Long id,
@@ -54,8 +63,9 @@ public class ProductionPlanController {
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAuthority('production:plan:edit')")
-    public Result<?> cancel(@PathVariable Long id) {
-        productionPlanService.cancel(id);
+    public Result<?> cancel(@PathVariable Long id,
+                            @Valid @RequestBody ProductionPlanCancelDTO dto) {
+        productionPlanService.cancel(id, dto.getReason());
         return Result.success();
     }
 }
