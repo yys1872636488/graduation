@@ -19,6 +19,7 @@ public class MaterialIssueVO {
     private String issueNo;
     private Long workOrderId;
     private String workOrderNo;
+    private String workOrderStatus;
     private LocalDate issueDate;
     private String issuer;
     private String status;

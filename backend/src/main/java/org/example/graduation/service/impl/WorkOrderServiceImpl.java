@@ -580,8 +580,9 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             throw new BusinessException("该领料单已全部退料");
         }
         WorkOrder order = requireOrder(issue.getWorkOrderId());
-        if (ProductionStatus.WO_COMPLETED.equals(order.getStatus())) {
-            throw new BusinessException("工单已完成，不能退料");
+        if (ProductionStatus.WO_COMPLETED.equals(order.getStatus())
+                || ProductionStatus.WO_TERMINATED.equals(order.getStatus())) {
+            throw new BusinessException("工单已结束，不能退料");
         }
 
         List<MaterialIssueItem> items = issueItemMapper.selectList(
@@ -638,9 +639,12 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         Map<Long, WorkOrder> orders = loadOrders(
                 records.stream().map(MaterialIssue::getWorkOrderId).toList());
         List<MaterialIssueVO> vos = records.stream()
-                .map(issue -> toIssueVO(issue,
-                        orders.get(issue.getWorkOrderId()) == null
-                                ? null : orders.get(issue.getWorkOrderId()).getWorkOrderNo()))
+                .map(issue -> {
+                    WorkOrder order = orders.get(issue.getWorkOrderId());
+                    return toIssueVO(issue,
+                            order == null ? null : order.getWorkOrderNo(),
+                            order == null ? null : order.getStatus());
+                })
                 .toList();
         Page<MaterialIssueVO> result = new Page<>(
                 issuePage.getCurrent(), issuePage.getSize(), issuePage.getTotal());
@@ -1096,11 +1100,13 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                         .eq(MaterialIssue::getWorkOrderId, workOrderId)
                         .orderByAsc(MaterialIssue::getId))
                 .stream()
-                .map(issue -> toIssueVO(issue, order == null ? null : order.getWorkOrderNo()))
+                .map(issue -> toIssueVO(issue,
+                        order == null ? null : order.getWorkOrderNo(),
+                        order == null ? null : order.getStatus()))
                 .toList();
     }
 
-    private MaterialIssueVO toIssueVO(MaterialIssue issue, String workOrderNo) {
+    private MaterialIssueVO toIssueVO(MaterialIssue issue, String workOrderNo, String workOrderStatus) {
         List<MaterialIssueItem> items = issueItemMapper.selectList(
                 new LambdaQueryWrapper<MaterialIssueItem>()
                         .eq(MaterialIssueItem::getIssueId, issue.getId())
@@ -1130,6 +1136,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 .issueNo(issue.getIssueNo())
                 .workOrderId(issue.getWorkOrderId())
                 .workOrderNo(workOrderNo)
+                .workOrderStatus(workOrderStatus)
                 .issueDate(issue.getIssueDate())
                 .issuer(issue.getIssuer())
                 .status(issue.getStatus())

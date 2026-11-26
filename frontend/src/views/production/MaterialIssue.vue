@@ -46,7 +46,7 @@
         <el-table-column prop="createdAt" label="登记时间" min-width="160"/>
         <el-table-column label="操作" width="80" fixed="right">
           <template #default="{row}">
-            <el-button v-if="row.status !== 'RETURNED' && has('production:issue-material')"
+            <el-button v-if="canReturn(row) && has('production:issue-material')"
                        link type="primary" @click="openReturn(row)">退料</el-button>
           </template>
         </el-table-column>
@@ -162,6 +162,9 @@ function issueStatusMeta(status) {
 }
 function returnable(row) {
   return Math.max(0, Number(row.quantity || 0) - Number(row.returnedQuantity || 0))
+}
+function canReturn(row) {
+  return row.status !== 'RETURNED' && !['COMPLETED', 'TERMINATED'].includes(row.workOrderStatus)
 }
 function openReturn(row) {
   returnIssueId.value = row.id
