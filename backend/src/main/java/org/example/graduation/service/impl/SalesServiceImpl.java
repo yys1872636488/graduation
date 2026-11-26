@@ -49,6 +49,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -226,6 +227,8 @@ public class SalesServiceImpl implements SalesService {
             throw new BusinessException("订单已有发货记录，不能取消");
         }
         order.setStatus(SalesStatus.ORDER_CANCELLED);
+        order.setCancelledBy(currentUserProvider.getUserId());
+        order.setCancelledAt(LocalDateTime.now());
         orderMapper.updateById(order);
     }
 
@@ -244,7 +247,10 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public ShipmentVO createShipment(Long orderId, ShipmentCreateDTO dto) {
-        SalesOrder order = requireOrder(orderId);
+        SalesOrder order = orderMapper.selectForUpdate(orderId);
+        if (order == null) {
+            throw new BusinessException("销售订单不存在");
+        }
         if (!SalesStatus.ORDER_PENDING_SHIPMENT.equals(order.getStatus())
                 && !SalesStatus.ORDER_PARTIAL_SHIPPED.equals(order.getStatus())) {
             throw new BusinessException("当前订单状态不能发货");
@@ -253,8 +259,7 @@ public class SalesServiceImpl implements SalesService {
             throw new BusinessException("请至少添加一条发货明细");
         }
 
-        List<SalesOrderItem> orderItems = loadOrderItems(List.of(orderId))
-                .getOrDefault(orderId, List.of());
+        List<SalesOrderItem> orderItems = orderItemMapper.selectByOrderIdForUpdate(orderId);
         Map<Long, SalesOrderItem> itemBySku = orderItems.stream()
                 .collect(Collectors.toMap(SalesOrderItem::getSkuId, item -> item));
 
@@ -285,6 +290,12 @@ public class SalesServiceImpl implements SalesService {
                 throw new BusinessException("发货数量不能超过订单剩余待发数量");
             }
 
+            int updated = orderItemMapper.increaseShippedQuantity(
+                    orderItem.getId(), dtoItem.getQuantity());
+            if (updated == 0) {
+                throw new BusinessException("发货数量不能超过订单剩余待发数量");
+            }
+
             inventoryService.salesOutbound(batch.getId(), dtoItem.getQuantity(),
                     shipment.getShipmentNo(), "销售发货");
 
@@ -295,16 +306,9 @@ public class SalesServiceImpl implements SalesService {
             item.setQuantity(dtoItem.getQuantity());
             item.setRemark(dtoItem.getRemark() == null ? "" : dtoItem.getRemark());
             shipmentItemMapper.insert(item);
-
-            orderItem.setShippedQuantity(
-                    (orderItem.getShippedQuantity() == null
-                            ? BigDecimal.ZERO : orderItem.getShippedQuantity())
-                            .add(dtoItem.getQuantity()));
-            orderItemMapper.updateById(orderItem);
         }
 
-        List<SalesOrderItem> refreshed = loadOrderItems(List.of(orderId))
-                .getOrDefault(orderId, List.of());
+        List<SalesOrderItem> refreshed = orderItemMapper.selectByOrderIdForUpdate(orderId);
         boolean allShipped = refreshed.stream().allMatch(item ->
                 item.getShippedQuantity().compareTo(item.getQuantity()) >= 0);
         order.setStatus(allShipped
@@ -323,7 +327,7 @@ public class SalesServiceImpl implements SalesService {
         if (reason.trim().length() > 200) {
             throw new BusinessException("撤销原因不能超过200个字符");
         }
-        Shipment shipment = shipmentMapper.selectById(id);
+        Shipment shipment = shipmentMapper.selectForUpdate(id);
         if (shipment == null) {
             throw new BusinessException("发货单不存在");
         }
@@ -335,31 +339,34 @@ public class SalesServiceImpl implements SalesService {
         if (afterSalesCount != null && afterSalesCount > 0) {
             throw new BusinessException("该发货单已有售后记录，不能撤销");
         }
-        SalesOrder order = requireOrder(shipment.getOrderId());
+        SalesOrder order = orderMapper.selectForUpdate(shipment.getOrderId());
+        if (order == null) {
+            throw new BusinessException("销售订单不存在");
+        }
         if (SalesStatus.ORDER_COMPLETED.equals(order.getStatus())) {
             throw new BusinessException("订单已完成，不能撤销发货");
         }
+        Map<Long, SalesOrderItem> orderItemBySku = orderItemMapper
+                .selectByOrderIdForUpdate(order.getId()).stream()
+                .collect(Collectors.toMap(SalesOrderItem::getSkuId, item -> item));
         List<ShipmentItem> items = shipmentItemMapper.selectList(
                 new LambdaQueryWrapper<ShipmentItem>()
                         .eq(ShipmentItem::getShipmentId, id));
         for (ShipmentItem item : items) {
+            SalesOrderItem orderItem = orderItemBySku.get(item.getSkuId());
+            if (orderItem == null) {
+                throw new BusinessException("发货明细对应的销售订单明细不存在");
+            }
+            int updated = orderItemMapper.decreaseShippedQuantity(
+                    orderItem.getId(), item.getQuantity());
+            if (updated == 0) {
+                throw new BusinessException("发货数量回滚失败，数据可能不一致");
+            }
             inventoryService.returnFinished(item.getFinishedBatchId(), item.getQuantity(),
                     shipment.getShipmentNo(), "发货撤销：" + reason.trim());
-            SalesOrderItem orderItem = orderItemMapper.selectOne(
-                    new LambdaQueryWrapper<SalesOrderItem>()
-                            .eq(SalesOrderItem::getOrderId, order.getId())
-                            .eq(SalesOrderItem::getSkuId, item.getSkuId()));
-            if (orderItem != null) {
-                BigDecimal shipped = orderItem.getShippedQuantity() == null
-                        ? BigDecimal.ZERO : orderItem.getShippedQuantity();
-                orderItem.setShippedQuantity(
-                        shipped.subtract(item.getQuantity()).max(BigDecimal.ZERO));
-                orderItemMapper.updateById(orderItem);
-            }
         }
 
-        List<SalesOrderItem> refreshed = loadOrderItems(List.of(order.getId()))
-                .getOrDefault(order.getId(), List.of());
+        List<SalesOrderItem> refreshed = orderItemMapper.selectByOrderIdForUpdate(order.getId());
         boolean noneShipped = refreshed.stream().allMatch(item ->
                 item.getShippedQuantity() == null
                         || item.getShippedQuantity().compareTo(BigDecimal.ZERO) == 0);
@@ -369,6 +376,8 @@ public class SalesServiceImpl implements SalesService {
 
         shipment.setStatus(SalesStatus.SHIPMENT_CANCELLED);
         shipment.setCancelReason(reason.trim());
+        shipment.setCancelledBy(currentUserProvider.getUserId());
+        shipment.setCancelledAt(LocalDateTime.now());
         shipmentMapper.updateById(shipment);
         return toShipmentVO(shipment, order, null);
     }
@@ -474,7 +483,8 @@ public class SalesServiceImpl implements SalesService {
             });
         }
 
-        Map<Long, BigDecimal> returnedByBatch = loadReturnedQuantities(grouped.keySet());
+        Map<Long, BigDecimal> returnedByBatch = loadReturnedQuantities(
+                shipmentItems.stream().map(ShipmentItem::getId).toList(), grouped.keySet());
         Map<Long, FinishedBatch> batchById = new HashMap<>();
         BigDecimal totalReturn = BigDecimal.ZERO;
         for (Map.Entry<Long, AfterSalesItemDTO> entry : grouped.entrySet()) {
@@ -578,6 +588,8 @@ public class SalesServiceImpl implements SalesService {
         }
         record.setStatus(SalesStatus.AFTER_CANCELLED);
         record.setCancelReason(reason.trim());
+        record.setCancelledBy(currentUserProvider.getUserId());
+        record.setCancelledAt(LocalDateTime.now());
         afterSalesMapper.updateById(record);
         return toAfterSalesVO(record,
                 orderMapper.selectById(record.getSalesOrderId()),
@@ -726,6 +738,7 @@ public class SalesServiceImpl implements SalesService {
         Map<Long, ProductSku> skus = loadSkus(
                 items.stream().map(ShipmentItem::getSkuId).toList());
         Map<Long, BigDecimal> returnedByBatch = loadReturnedQuantities(
+                items.stream().map(ShipmentItem::getId).toList(),
                 items.stream().map(ShipmentItem::getFinishedBatchId).toList());
         List<ShipmentItemVO> itemVOs = items.stream().map(item -> {
             FinishedBatch batch = batches.get(item.getFinishedBatchId());
@@ -883,19 +896,25 @@ public class SalesServiceImpl implements SalesService {
     }
 
     /**
-     * 汇总某成品批次已被售后占用的退货数量（排除已撤销售后）。
+     * 汇总当前发货单明细已被售后占用的退货数量（排除已撤销售后）。
      */
-    private Map<Long, BigDecimal> loadReturnedQuantities(Collection<Long> batchIds) {
-        List<Long> distinct = batchIds.stream()
+    private Map<Long, BigDecimal> loadReturnedQuantities(Collection<Long> shipmentItemIds,
+                                                         Collection<Long> batchIds) {
+        List<Long> distinctItems = shipmentItemIds.stream()
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
-        if (distinct.isEmpty()) {
+        List<Long> distinctBatches = batchIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctItems.isEmpty() || distinctBatches.isEmpty()) {
             return Collections.emptyMap();
         }
         List<AfterSalesItem> items = afterSalesItemMapper.selectList(
                 new LambdaQueryWrapper<AfterSalesItem>()
-                        .in(AfterSalesItem::getFinishedBatchId, distinct));
+                        .in(AfterSalesItem::getShipmentItemId, distinctItems)
+                        .in(AfterSalesItem::getFinishedBatchId, distinctBatches));
         if (items.isEmpty()) {
             return Collections.emptyMap();
         }

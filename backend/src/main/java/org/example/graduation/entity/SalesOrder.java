@@ -19,6 +19,8 @@ public class SalesOrder {
     private String status;
     private String remark;
     private Long createdBy;
+    private Long cancelledBy;
+    private LocalDateTime cancelledAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

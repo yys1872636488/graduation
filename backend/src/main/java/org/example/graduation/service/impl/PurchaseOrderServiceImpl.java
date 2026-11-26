@@ -154,6 +154,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             throw new BusinessException("采购订单已有到货记录，不能取消");
         }
         order.setStatus(ProcurementStatus.CANCELLED);
+        order.setCancelledBy(currentUserProvider.getUserId());
+        order.setCancelledAt(LocalDateTime.now());
         orderMapper.updateById(order);
     }
 

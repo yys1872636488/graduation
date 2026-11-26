@@ -27,6 +27,8 @@ public class ProductionPlan {
     private LocalDateTime releasedAt;
     private LocalDateTime completedAt;
     private String cancelReason;
+    private Long cancelledBy;
+    private LocalDateTime cancelledAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

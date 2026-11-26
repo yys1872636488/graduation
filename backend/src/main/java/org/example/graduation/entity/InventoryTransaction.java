@@ -27,6 +27,7 @@ public class InventoryTransaction {
     private BigDecimal beforeQuantity;
     private BigDecimal afterQuantity;
     private String businessNo;
+    private String idempotencyKey;
     private Long operatorId;
     private String remark;
     private LocalDateTime createdAt;

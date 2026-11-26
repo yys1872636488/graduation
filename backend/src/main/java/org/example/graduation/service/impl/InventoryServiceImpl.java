@@ -29,6 +29,7 @@ import org.example.graduation.security.CurrentUserProvider;
 import org.example.graduation.service.InventoryService;
 import org.example.graduation.vo.InventoryTransactionVO;
 import org.example.graduation.vo.InventoryVO;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -226,7 +227,9 @@ public class InventoryServiceImpl implements InventoryService {
         recordTransaction(warehouseId, InventoryConstants.ITEM_MATERIAL,
                 batch.getMaterialId(), null, batch.getId(),
                 InventoryConstants.MATERIAL_INBOUND, InventoryConstants.DIRECTION_IN,
-                quantity, BigDecimal.ZERO, quantity, null, "原材料质检合格入库");
+                quantity, BigDecimal.ZERO, quantity, null, "原材料质检合格入库",
+                idempotencyKey(InventoryConstants.MATERIAL_INBOUND, null,
+                        batch.getId(), InventoryConstants.DIRECTION_IN));
 
         return toVO(inventory, warehouse, batch, null,
                 materialMapper.selectById(batch.getMaterialId()), null, null);
@@ -265,7 +268,9 @@ public class InventoryServiceImpl implements InventoryService {
                 InventoryConstants.FINISHED_INBOUND, InventoryConstants.DIRECTION_IN,
                 batch.getQuantity(), BigDecimal.ZERO, batch.getQuantity(),
                 batch.getWorkOrderId() == null ? null : "WO#" + batch.getWorkOrderId(),
-                "成品批次入库");
+                "成品批次入库",
+                idempotencyKey(InventoryConstants.FINISHED_INBOUND,
+                        "FB#" + batch.getId(), batch.getId(), InventoryConstants.DIRECTION_IN));
 
         ProductSku sku = skuMapper.selectById(batch.getSkuId());
         return toVO(inventory, warehouse, null, batch, null, sku,
@@ -298,7 +303,9 @@ public class InventoryServiceImpl implements InventoryService {
         recordTransaction(inventory.getWarehouseId(), InventoryConstants.ITEM_MATERIAL,
                 inventory.getMaterialId(), null, materialBatchId,
                 InventoryConstants.MATERIAL_ISSUE, InventoryConstants.DIRECTION_OUT,
-                quantity, before, after, businessNo, remark);
+                quantity, before, after, businessNo, remark,
+                idempotencyKey(InventoryConstants.MATERIAL_ISSUE, businessNo,
+                        materialBatchId, InventoryConstants.DIRECTION_OUT));
     }
 
     @Override
@@ -327,7 +334,10 @@ public class InventoryServiceImpl implements InventoryService {
         recordTransaction(inventory.getWarehouseId(), InventoryConstants.ITEM_MATERIAL,
                 inventory.getMaterialId(), null, materialBatchId,
                 InventoryConstants.MATERIAL_RETURN, InventoryConstants.DIRECTION_IN,
-                quantity, before, after, businessNo, remark);
+                quantity, before, after, businessNo, remark,
+                idempotencyKey(InventoryConstants.MATERIAL_RETURN, businessNo,
+                        materialBatchId, InventoryConstants.DIRECTION_IN)
+                        + ":" + after.stripTrailingZeros().toPlainString());
     }
 
     @Override
@@ -425,7 +435,9 @@ public class InventoryServiceImpl implements InventoryService {
         recordTransaction(inventory.getWarehouseId(), InventoryConstants.ITEM_FINISHED,
                 null, inventory.getSkuId(), finishedBatchId,
                 businessType, InventoryConstants.DIRECTION_IN,
-                quantity, before, after, businessNo, remark);
+                quantity, before, after, businessNo, remark,
+                idempotencyKey(businessType, businessNo,
+                        finishedBatchId, InventoryConstants.DIRECTION_IN));
     }
 
     @Override
@@ -448,7 +460,9 @@ public class InventoryServiceImpl implements InventoryService {
         recordTransaction(resolvedWarehouseId, InventoryConstants.ITEM_FINISHED,
                 null, batch.getSkuId(), finishedBatchId,
                 InventoryConstants.QUARANTINE, InventoryConstants.DIRECTION_IN,
-                quantity, before, before, businessNo, remark);
+                quantity, before, before, businessNo, remark,
+                idempotencyKey(InventoryConstants.QUARANTINE, businessNo,
+                        finishedBatchId, InventoryConstants.DIRECTION_IN));
     }
 
     @Override
@@ -474,7 +488,9 @@ public class InventoryServiceImpl implements InventoryService {
         recordTransaction(inventory.getWarehouseId(), InventoryConstants.ITEM_FINISHED,
                 null, inventory.getSkuId(), finishedBatchId,
                 InventoryConstants.SALES_OUTBOUND, InventoryConstants.DIRECTION_OUT,
-                quantity, before, after, businessNo, remark);
+                quantity, before, after, businessNo, remark,
+                idempotencyKey(InventoryConstants.SALES_OUTBOUND, businessNo,
+                        finishedBatchId, InventoryConstants.DIRECTION_OUT));
     }
 
     private void recordTransaction(Long warehouseId, String itemType, Long materialId,
@@ -482,6 +498,16 @@ public class InventoryServiceImpl implements InventoryService {
                                    String direction, BigDecimal quantity,
                                    BigDecimal before, BigDecimal after,
                                    String businessNo, String remark) {
+        recordTransaction(warehouseId, itemType, materialId, skuId, batchId, businessType,
+                direction, quantity, before, after, businessNo, remark, null);
+    }
+
+    private void recordTransaction(Long warehouseId, String itemType, Long materialId,
+                                   Long skuId, Long batchId, String businessType,
+                                   String direction, BigDecimal quantity,
+                                   BigDecimal before, BigDecimal after,
+                                   String businessNo, String remark,
+                                   String idempotencyKey) {
         InventoryTransaction transaction = new InventoryTransaction();
         transaction.setTransactionNo(generateTransactionNo());
         transaction.setWarehouseId(warehouseId);
@@ -495,9 +521,20 @@ public class InventoryServiceImpl implements InventoryService {
         transaction.setBeforeQuantity(before);
         transaction.setAfterQuantity(after);
         transaction.setBusinessNo(businessNo == null ? "" : businessNo);
+        transaction.setIdempotencyKey(idempotencyKey);
         transaction.setOperatorId(currentUserProvider.getUserId());
         transaction.setRemark(remark == null ? "" : remark);
-        transactionMapper.insert(transaction);
+        try {
+            transactionMapper.insert(transaction);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("重复的库存操作，已阻止");
+        }
+    }
+
+    private String idempotencyKey(String businessType, String businessNo,
+                                  Long batchId, String direction) {
+        return businessType + ":" + (StringUtils.hasText(businessNo) ? businessNo : "NA")
+                + ":" + batchId + ":" + direction;
     }
 
     private Inventory findInventory(String itemType, Long batchId) {

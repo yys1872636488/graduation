@@ -23,6 +23,7 @@ public class FinishedBatch {
     private LocalDate productionDate;
     private Long warehouseId;
     private String remark;
+    private Long createdBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

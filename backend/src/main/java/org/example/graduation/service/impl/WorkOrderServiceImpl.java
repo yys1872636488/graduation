@@ -382,6 +382,8 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         String from = order.getStatus();
         order.setStatus(ProductionStatus.WO_CANCELLED);
         order.setCancelReason(reason.trim());
+        order.setCancelledBy(currentUserProvider.getUserId());
+        order.setCancelledAt(LocalDateTime.now());
         workOrderMapper.updateById(order);
         workflowService.log("WORK_ORDER", order.getId(), from,
                 ProductionStatus.WO_CANCELLED, "取消工单：" + order.getCancelReason());
@@ -441,6 +443,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         order.setStatus(ProductionStatus.WO_TERMINATED);
         order.setTerminateReason(dto.getReason().trim());
         order.setTerminatedAt(LocalDateTime.now());
+        order.setTerminatedBy(currentUserProvider.getUserId());
         order.setActualEndTime(LocalDateTime.now());
         workOrderMapper.updateById(order);
         workflowService.log("WORK_ORDER", order.getId(), from,
@@ -517,7 +520,10 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     @Override
     @Transactional
     public MaterialIssueVO createIssue(Long workOrderId, MaterialIssueCreateDTO dto) {
-        WorkOrder order = requireOrder(workOrderId);
+        WorkOrder order = workOrderMapper.selectForUpdate(workOrderId);
+        if (order == null) {
+            throw new BusinessException("生产工单不存在");
+        }
         if (!ProductionStatus.WO_PENDING.equals(order.getStatus())
                 && !ProductionStatus.WO_IN_PROGRESS.equals(order.getStatus())
                 && !ProductionStatus.WO_REWORKING.equals(order.getStatus())) {
@@ -541,7 +547,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         issueMapper.insert(issue);
 
         for (MaterialIssueItemDTO itemDto : sorted) {
-            MaterialBatch batch = materialBatchMapper.selectById(itemDto.getMaterialBatchId());
+            MaterialBatch batch = materialBatchMapper.selectForUpdate(itemDto.getMaterialBatchId());
             if (batch == null) {
                 throw new BusinessException("原材料批次不存在");
             }
@@ -572,7 +578,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     @Override
     @Transactional
     public MaterialIssueVO returnIssue(Long issueId, MaterialReturnDTO dto) {
-        MaterialIssue issue = issueMapper.selectById(issueId);
+        MaterialIssue issue = issueMapper.selectForUpdate(issueId);
         if (issue == null) {
             throw new BusinessException("领料单不存在");
         }
@@ -585,9 +591,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             throw new BusinessException("工单已结束，不能退料");
         }
 
-        List<MaterialIssueItem> items = issueItemMapper.selectList(
-                new LambdaQueryWrapper<MaterialIssueItem>()
-                        .eq(MaterialIssueItem::getIssueId, issueId));
+        List<MaterialIssueItem> items = issueItemMapper.selectByIssueIdForUpdate(issueId);
         Map<Long, MaterialIssueItem> itemMap = items.stream()
                 .collect(Collectors.toMap(MaterialIssueItem::getId, item -> item));
         Set<Long> seen = new HashSet<>();
@@ -605,15 +609,16 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             if (itemDto.getQuantity().compareTo(returnable) > 0) {
                 throw new BusinessException("退料数量不能超过可退数量");
             }
-            item.setReturnedQuantity(returned.add(itemDto.getQuantity()));
-            issueItemMapper.updateById(item);
+            int updated = issueItemMapper.increaseReturnedQuantity(
+                    item.getId(), itemDto.getQuantity());
+            if (updated == 0) {
+                throw new BusinessException("退料数量不能超过可退数量");
+            }
             inventoryService.returnMaterial(item.getMaterialBatchId(), itemDto.getQuantity(),
                     issue.getIssueNo(), "生产退料：" + dto.getReason().trim());
         }
 
-        List<MaterialIssueItem> updated = issueItemMapper.selectList(
-                new LambdaQueryWrapper<MaterialIssueItem>()
-                        .eq(MaterialIssueItem::getIssueId, issueId));
+        List<MaterialIssueItem> updated = issueItemMapper.selectByIssueIdForUpdate(issueId);
         boolean allReturned = updated.stream().allMatch(item ->
                 item.getReturnedQuantity() != null
                         && item.getReturnedQuantity().compareTo(item.getQuantity()) >= 0);
@@ -858,6 +863,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         inspection.setInspectionTime(dto.getInspectionTime() == null
                 ? LocalDateTime.now() : dto.getInspectionTime());
         inspection.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
+        inspection.setCreatedBy(currentUserProvider.getUserId());
         inspectionMapper.insert(inspection);
         existing.add(inspection);
 
@@ -1030,6 +1036,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         batch.setProductionDate(dto.getProductionDate() == null
                 ? LocalDate.now() : dto.getProductionDate());
         batch.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
+        batch.setCreatedBy(currentUserProvider.getUserId());
         batchMapper.insert(batch);
 
         // 原材料使用量按本次批次数量占合格数量的比例分摊

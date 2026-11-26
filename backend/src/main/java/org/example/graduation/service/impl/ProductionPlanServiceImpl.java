@@ -280,6 +280,8 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
         plan.setStatus(ProductionStatus.PLAN_CANCELLED);
         plan.setCompletedAt(null);
         plan.setCancelReason(reason.trim());
+        plan.setCancelledBy(currentUserProvider.getUserId());
+        plan.setCancelledAt(LocalDateTime.now());
         planMapper.updateById(plan);
         workflowService.log("PLAN", plan.getId(), from,
                 ProductionStatus.PLAN_CANCELLED, "取消生产计划：" + reason.trim());

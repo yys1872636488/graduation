@@ -92,7 +92,18 @@ mysqldump -u root -p graduation_db > backup_before_fix_20261126.sql
 
 > P2-2 已于 2026-11-26 完成：新增 4 个复合唯一键、29 个外键、17 个数量 CHECK，
 > 迁移 `database/migrations/2026-11-26_p2-constraints.sql` 已应用并回归通过。
-> P2-1（锁与幂等）仍待实施。
+>
+> P2-1 已于 2026-11-26 完成：销售订单/明细、发货单、领料单/明细加 `FOR UPDATE`，
+> 已发/已退数量改用 SQL 原子更新，库存流水增加唯一幂等键；
+> 并发发货、撤销、退料测试均只有一个请求成功。
+>
+> P2-4 的“检测框明细表”已完成：新增 `detection_box`，历史 JSON 已回填，
+> 统计改为按明细表聚合。
+>
+> P2-4 审计字段已完成主要范围：成品质检/成品批次补 `created_by`；
+> 发货单、售后单、采购订单、销售订单、到货、生产计划、工单补
+> `cancelled_by/cancelled_at`，工单终止补 `terminated_by`；
+> 操作日志补 `object_type/object_id`。个别辅助表的 `created_by` 尚未统一。
 
 ---
 

@@ -33,6 +33,9 @@ public class WorkOrder {
     private String cancelReason;
     private String terminateReason;
     private LocalDateTime terminatedAt;
+    private Long terminatedBy;
+    private Long cancelledBy;
+    private LocalDateTime cancelledAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

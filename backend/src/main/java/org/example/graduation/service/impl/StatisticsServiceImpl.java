@@ -1,8 +1,6 @@
 package org.example.graduation.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.example.graduation.common.InventoryConstants;
 import org.example.graduation.common.ProcurementStatus;
@@ -10,6 +8,7 @@ import org.example.graduation.common.ProductionStatus;
 import org.example.graduation.common.SalesStatus;
 import org.example.graduation.entity.AfterSalesRecord;
 import org.example.graduation.entity.ArrivalRecord;
+import org.example.graduation.entity.DetectionBox;
 import org.example.graduation.entity.FinishedBatch;
 import org.example.graduation.entity.Inventory;
 import org.example.graduation.entity.InspectionRecord;
@@ -22,6 +21,7 @@ import org.example.graduation.entity.VisionDetectionResult;
 import org.example.graduation.entity.WorkOrder;
 import org.example.graduation.mapper.AfterSalesRecordMapper;
 import org.example.graduation.mapper.ArrivalRecordMapper;
+import org.example.graduation.mapper.DetectionBoxMapper;
 import org.example.graduation.mapper.FinishedBatchMapper;
 import org.example.graduation.mapper.InspectionRecordMapper;
 import org.example.graduation.mapper.InventoryMapper;
@@ -65,9 +65,9 @@ public class StatisticsServiceImpl implements StatisticsService {
     private final ArrivalRecordMapper arrivalRecordMapper;
     private final QualityDispositionMapper qualityDispositionMapper;
     private final VisionDetectionResultMapper visionDetectionResultMapper;
+    private final DetectionBoxMapper detectionBoxMapper;
     private final SysUserMapper sysUserMapper;
     private final CurrentUserProvider currentUserProvider;
-    private final ObjectMapper objectMapper;
 
     @Override
     public Map<String, Object> overview() {
@@ -152,24 +152,18 @@ public class StatisticsServiceImpl implements StatisticsService {
                         .ge(start != null, VisionDetectionResult::getCreatedAt, start)
                         .le(end != null, VisionDetectionResult::getCreatedAt, end));
         Map<String, Long> defectClassCount = new LinkedHashMap<>();
-        for (VisionDetectionResult detection : detections) {
-            if (detection.getDetectionsJson() == null || detection.getDetectionsJson().isBlank()) {
-                continue;
-            }
-            try {
-                JsonNode root = objectMapper.readTree(detection.getDetectionsJson());
-                if (root == null || !root.isArray()) {
-                    continue;
-                }
-                for (JsonNode item : root) {
-                    String className = item.path("class_name").asText("");
-                    if (!className.isBlank()) {
-                        defectClassCount.merge(className, 1L, Long::sum);
-                    }
-                }
-            } catch (Exception ignored) {
-                // 单条检测 JSON 异常不影响整体统计
-            }
+        List<Long> detectionIds = detections.stream()
+                .map(VisionDetectionResult::getId)
+                .toList();
+        if (!detectionIds.isEmpty()) {
+            detectionBoxMapper.selectList(new LambdaQueryWrapper<DetectionBox>()
+                            .in(DetectionBox::getDetectionId, detectionIds))
+                    .forEach(box -> {
+                        String className = box.getClassName();
+                        if (className != null && !className.isBlank()) {
+                            defectClassCount.merge(className, 1L, Long::sum);
+                        }
+                    });
         }
 
         long arrivalCount = count(arrivalRecordMapper.selectCount(

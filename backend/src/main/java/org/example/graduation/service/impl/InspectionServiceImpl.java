@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.example.graduation.common.BusinessException;
 import org.example.graduation.common.ProcurementStatus;
 import org.example.graduation.dto.InspectionReviewDTO;
+import org.example.graduation.entity.DetectionBox;
 import org.example.graduation.entity.InspectionImage;
 import org.example.graduation.entity.InspectionRecord;
 import org.example.graduation.entity.Material;
@@ -18,6 +19,7 @@ import org.example.graduation.entity.MaterialDisposition;
 import org.example.graduation.entity.Supplier;
 import org.example.graduation.entity.SysUser;
 import org.example.graduation.entity.VisionDetectionResult;
+import org.example.graduation.mapper.DetectionBoxMapper;
 import org.example.graduation.mapper.InspectionImageMapper;
 import org.example.graduation.mapper.InspectionRecordMapper;
 import org.example.graduation.mapper.MaterialBatchMapper;
@@ -86,6 +88,7 @@ public class InspectionServiceImpl implements InspectionService {
 
     private final InspectionImageMapper imageMapper;
     private final VisionDetectionResultMapper detectionMapper;
+    private final DetectionBoxMapper detectionBoxMapper;
     private final InspectionRecordMapper recordMapper;
     private final MaterialBatchMapper batchMapper;
     private final MaterialDispositionMapper dispositionMapper;
@@ -279,7 +282,47 @@ public class InspectionServiceImpl implements InspectionService {
         }
 
         detectionMapper.insert(result);
+        saveDetectionBoxes(result);
         return toDetectionVO(result);
+    }
+
+    private void saveDetectionBoxes(VisionDetectionResult result) {
+        if (!ProcurementStatus.DETECT_SUCCESS.equals(result.getStatus())
+                || !StringUtils.hasText(result.getDetectionsJson())) {
+            return;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(result.getDetectionsJson());
+            if (root == null || !root.isArray()) {
+                return;
+            }
+            for (JsonNode item : root) {
+                DetectionBox box = new DetectionBox();
+                box.setDetectionId(result.getId());
+                if (item.hasNonNull("class_id")) {
+                    box.setClassId(item.get("class_id").asInt());
+                }
+                box.setClassName(item.path("class_name").asText(""));
+                if (item.hasNonNull("confidence")) {
+                    box.setConfidence(BigDecimal.valueOf(item.get("confidence").asDouble()));
+                }
+                JsonNode bbox = item.get("bbox");
+                if (bbox != null && bbox.isArray() && bbox.size() >= 4) {
+                    box.setBboxX1(decimalOrNull(bbox.get(0)));
+                    box.setBboxY1(decimalOrNull(bbox.get(1)));
+                    box.setBboxX2(decimalOrNull(bbox.get(2)));
+                    box.setBboxY2(decimalOrNull(bbox.get(3)));
+                }
+                detectionBoxMapper.insert(box);
+            }
+        } catch (Exception e) {
+            // 明细表写入失败不阻断检测结果；统计会退回按 detection_count 展示。
+            log.warn("保存检测框明细失败，detectionId={}", result.getId(), e);
+        }
+    }
+
+    private BigDecimal decimalOrNull(JsonNode node) {
+        return node != null && node.isNumber() ? BigDecimal.valueOf(node.asDouble()) : null;
     }
 
     @Override

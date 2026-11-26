@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
+import org.example.graduation.common.Result;
 import org.example.graduation.entity.SysOperationLog;
 import org.example.graduation.mapper.SysOperationLogMapper;
 import org.springframework.security.core.Authentication;
@@ -96,7 +97,7 @@ public class OperationLogAspect {
             }
 
             Object result = joinPoint.proceed();
-
+            fillObjectIdentity(opLog, result);
             return result;
         } catch (Throwable e) {
             opLog.setStatus(0);
@@ -110,6 +111,91 @@ public class OperationLogAspect {
                 log.error("保存操作日志失败", e);
             }
         }
+    }
+
+    /**
+     * 写入业务对象类型和ID，支持按单据查询操作日志。
+     */
+    private void fillObjectIdentity(SysOperationLog opLog, Object result) {
+        String url = opLog.getRequestUrl();
+        if (url == null || url.isBlank()) {
+            return;
+        }
+        String path = url.startsWith("/api/") ? url.substring(5) : url;
+        String objectType = objectTypeOf(path);
+        if (objectType == null) {
+            return;
+        }
+        opLog.setObjectType(objectType);
+        Object objectId = extractObjectId(result);
+        if (objectId != null) {
+            opLog.setObjectId(String.valueOf(objectId));
+        } else {
+            opLog.setObjectId(firstNumericSegment(path));
+        }
+    }
+
+    private String objectTypeOf(String path) {
+        if (path.contains("/shipments")) return "SHIPMENT";
+        if (path.contains("/arrivals")) return "ARRIVAL";
+        if (path.contains("/material-issues")) return "MATERIAL_ISSUE";
+        if (path.contains("/after-sales")) return "AFTER_SALES";
+        if (path.contains("/finished-inspections")) return "FINISHED_INSPECTION";
+        if (path.contains("/finished-batches")) return "FINISHED_BATCH";
+        if (path.contains("/release")) return "WORK_ORDER";
+        if (path.contains("/progress")) return "PRODUCTION_PROGRESS";
+        if (path.contains("/quality-dispositions")) return "QUALITY_DISPOSITION";
+        if (path.contains("/status-logs")) return "WORK_ORDER";
+        String first = path.split("/")[0];
+        return switch (first) {
+            case "purchase-orders" -> "PURCHASE_ORDER";
+            case "sales-orders" -> "SALES_ORDER";
+            case "shipments" -> "SHIPMENT";
+            case "arrivals" -> "ARRIVAL";
+            case "material-issues" -> "MATERIAL_ISSUE";
+            case "after-sales" -> "AFTER_SALES";
+            case "work-orders" -> "WORK_ORDER";
+            case "production-plans" -> "PRODUCTION_PLAN";
+            case "material-batches" -> "MATERIAL_BATCH";
+            case "finished-batches" -> "FINISHED_BATCH";
+            case "quality-dispositions" -> "QUALITY_DISPOSITION";
+            case "inventory" -> "INVENTORY";
+            case "suppliers" -> "SUPPLIER";
+            case "materials" -> "MATERIAL";
+            case "products" -> "PRODUCT";
+            case "skus", "product-skus" -> "PRODUCT_SKU";
+            case "warehouses" -> "WAREHOUSE";
+            case "users" -> "SYS_USER";
+            case "roles" -> "SYS_ROLE";
+            default -> null;
+        };
+    }
+
+    private Object extractObjectId(Object result) {
+        if (!(result instanceof Result<?> response) || response.getData() == null) {
+            return null;
+        }
+        Object data = response.getData();
+        try {
+            Map<?, ?> map = objectMapper.convertValue(data, Map.class);
+            Object id = map.get("id");
+            if (id != null) {
+                return id;
+            }
+            Object recordId = map.get("recordId");
+            return recordId != null ? recordId : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String firstNumericSegment(String path) {
+        for (String segment : path.split("/")) {
+            if (segment.matches("\\d+")) {
+                return segment;
+            }
+        }
+        return null;
     }
 
     /**

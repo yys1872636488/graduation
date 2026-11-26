@@ -28,6 +28,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.Collections;
@@ -188,6 +189,8 @@ public class ArrivalServiceImpl implements ArrivalService {
         batchMapper.deleteById(batch.getId());
         arrival.setStatus(ProcurementStatus.ARRIVAL_CANCELLED);
         arrival.setCancelReason(reason.trim());
+        arrival.setCancelledBy(currentUserProvider.getUserId());
+        arrival.setCancelledAt(LocalDateTime.now());
         arrivalMapper.updateById(arrival);
         refreshOrderStatus(order);
         return toVO(arrival, order, materialMapper.selectById(arrival.getMaterialId()),

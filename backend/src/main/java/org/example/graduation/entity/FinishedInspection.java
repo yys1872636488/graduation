@@ -29,5 +29,6 @@ public class FinishedInspection {
     private String inspector;
     private LocalDateTime inspectionTime;
     private String remark;
+    private Long createdBy;
     private LocalDateTime createdAt;
 }
