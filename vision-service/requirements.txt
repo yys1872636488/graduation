@@ -3,5 +3,9 @@ uvicorn[standard]==0.30.6
 python-multipart==0.0.12
 Pillow>=10.4.0
 pydantic==2.9.2
-opencv-python-headless>=4.10.0
+opencv-python>=4.10.0
 numpy>=2.0.0
+
+# YOLO 推理与训练
+# 注意：torch / torchvision 请先按 README 安装对应 CUDA 版本，避免 pip 自动选择 CPU 版
+ultralytics==8.4.218

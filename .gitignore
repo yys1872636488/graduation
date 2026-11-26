@@ -40,6 +40,7 @@ __pycache__/
 *$py.class
 *.so
 venv/
+venv*/
 .venv/
 env/
 *.egg-info/
@@ -54,6 +55,12 @@ vision-service/models/*.pt
 vision-service/models/*.pth
 vision-service/models/*.weights
 vision-service/models/*.onnx
+vision-service/models/pretrained/
+vision-service/results/
+
+# Training datasets and runs (do not commit)
+datasets/
+runs/
 
 # Database
 *.sqlite
