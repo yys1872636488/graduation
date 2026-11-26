@@ -3,6 +3,7 @@ package org.example.graduation.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import org.example.graduation.common.BusinessException;
+import org.example.graduation.entity.AfterSalesItem;
 import org.example.graduation.entity.AfterSalesRecord;
 import org.example.graduation.entity.ArrivalRecord;
 import org.example.graduation.entity.FinishedBatch;
@@ -13,9 +14,11 @@ import org.example.graduation.entity.MaterialIssue;
 import org.example.graduation.entity.MaterialIssueItem;
 import org.example.graduation.entity.PurchaseOrder;
 import org.example.graduation.entity.SalesOrder;
+import org.example.graduation.entity.SalesOrderItem;
 import org.example.graduation.entity.Shipment;
 import org.example.graduation.entity.ShipmentItem;
 import org.example.graduation.entity.Supplier;
+import org.example.graduation.mapper.AfterSalesItemMapper;
 import org.example.graduation.mapper.AfterSalesRecordMapper;
 import org.example.graduation.mapper.ArrivalRecordMapper;
 import org.example.graduation.mapper.FinishedBatchMapper;
@@ -25,6 +28,7 @@ import org.example.graduation.mapper.MaterialIssueItemMapper;
 import org.example.graduation.mapper.MaterialIssueMapper;
 import org.example.graduation.mapper.MaterialMapper;
 import org.example.graduation.mapper.PurchaseOrderMapper;
+import org.example.graduation.mapper.SalesOrderItemMapper;
 import org.example.graduation.mapper.SalesOrderMapper;
 import org.example.graduation.mapper.ShipmentItemMapper;
 import org.example.graduation.mapper.ShipmentMapper;
@@ -38,6 +42,7 @@ import org.example.graduation.vo.WorkOrderVO;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -62,7 +67,9 @@ public class TraceabilityServiceImpl implements TraceabilityService {
     private final ShipmentMapper shipmentMapper;
     private final ShipmentItemMapper shipmentItemMapper;
     private final SalesOrderMapper salesOrderMapper;
+    private final SalesOrderItemMapper salesOrderItemMapper;
     private final AfterSalesRecordMapper afterSalesMapper;
+    private final AfterSalesItemMapper afterSalesItemMapper;
     private final MaterialBatchService materialBatchService;
     private final InspectionService inspectionService;
     private final WorkOrderService workOrderService;
@@ -155,6 +162,112 @@ public class TraceabilityServiceImpl implements TraceabilityService {
         List<Long> salesOrderIds = salesOrders.stream().map(SalesOrder::getId).toList();
         result.put("afterSales", loadAfterSales(List.of(batch.getId()), salesOrderIds));
         return result;
+    }
+
+    @Override
+    public Map<String, Object> traceSalesOrder(String orderNo) {
+        SalesOrder order = salesOrderMapper.selectOne(new LambdaQueryWrapper<SalesOrder>()
+                .eq(SalesOrder::getOrderNo, orderNo));
+        if (order == null) {
+            throw new BusinessException("销售订单不存在");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("salesOrder", order);
+        result.put("salesOrderItems", salesOrderItemMapper.selectList(
+                new LambdaQueryWrapper<SalesOrderItem>()
+                        .eq(SalesOrderItem::getOrderId, order.getId())
+                        .orderByAsc(SalesOrderItem::getId)));
+
+        List<Shipment> shipments = shipmentMapper.selectList(
+                new LambdaQueryWrapper<Shipment>()
+                        .eq(Shipment::getOrderId, order.getId())
+                        .orderByAsc(Shipment::getId));
+        result.put("shipments", shipments);
+        List<Long> shipmentIds = shipments.stream().map(Shipment::getId).toList();
+        List<ShipmentItem> shipmentItems = shipmentIds.isEmpty()
+                ? List.of()
+                : shipmentItemMapper.selectList(new LambdaQueryWrapper<ShipmentItem>()
+                        .in(ShipmentItem::getShipmentId, shipmentIds)
+                        .orderByAsc(ShipmentItem::getId));
+        result.put("shipmentItems", shipmentItems);
+        result.put("finishedBatches", loadFinishedBatches(
+                shipmentItems.stream().map(ShipmentItem::getFinishedBatchId).toList()));
+        result.put("afterSales", afterSalesMapper.selectList(
+                new LambdaQueryWrapper<AfterSalesRecord>()
+                        .eq(AfterSalesRecord::getSalesOrderId, order.getId())
+                        .orderByAsc(AfterSalesRecord::getId)));
+        return result;
+    }
+
+    @Override
+    public Map<String, Object> traceShipment(String shipmentNo) {
+        Shipment shipment = shipmentMapper.selectOne(new LambdaQueryWrapper<Shipment>()
+                .eq(Shipment::getShipmentNo, shipmentNo));
+        if (shipment == null) {
+            throw new BusinessException("发货单不存在");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("shipment", shipment);
+        result.put("salesOrder", salesOrderMapper.selectById(shipment.getOrderId()));
+
+        List<ShipmentItem> shipmentItems = shipmentItemMapper.selectList(
+                new LambdaQueryWrapper<ShipmentItem>()
+                        .eq(ShipmentItem::getShipmentId, shipment.getId())
+                        .orderByAsc(ShipmentItem::getId));
+        result.put("shipmentItems", shipmentItems);
+        List<Long> batchIds = shipmentItems.stream()
+                .map(ShipmentItem::getFinishedBatchId)
+                .distinct()
+                .toList();
+        result.put("finishedBatches", loadFinishedBatches(batchIds));
+
+        LambdaQueryWrapper<AfterSalesRecord> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(AfterSalesRecord::getShipmentId, shipment.getId());
+        if (!batchIds.isEmpty()) {
+            wrapper.or().in(AfterSalesRecord::getFinishedBatchId, batchIds);
+        }
+        result.put("afterSales", afterSalesMapper.selectList(
+                wrapper.orderByAsc(AfterSalesRecord::getId)));
+        return result;
+    }
+
+    @Override
+    public Map<String, Object> traceAfterSales(String recordNo) {
+        AfterSalesRecord record = afterSalesMapper.selectOne(
+                new LambdaQueryWrapper<AfterSalesRecord>()
+                        .eq(AfterSalesRecord::getRecordNo, recordNo));
+        if (record == null) {
+            throw new BusinessException("售后单不存在");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("afterSalesRecord", record);
+        result.put("salesOrder", salesOrderMapper.selectById(record.getSalesOrderId()));
+        result.put("shipment", record.getShipmentId() == null
+                ? null : shipmentMapper.selectById(record.getShipmentId()));
+        List<AfterSalesItem> items = afterSalesItemMapper.selectList(
+                new LambdaQueryWrapper<AfterSalesItem>()
+                        .eq(AfterSalesItem::getAfterSalesId, record.getId())
+                        .orderByAsc(AfterSalesItem::getId));
+        result.put("afterSalesItems", items);
+        List<Long> batchIds = items.stream()
+                .map(AfterSalesItem::getFinishedBatchId)
+                .collect(Collectors.toCollection(ArrayList::new));
+        if (record.getFinishedBatchId() != null) {
+            batchIds.add(record.getFinishedBatchId());
+        }
+        result.put("finishedBatches", loadFinishedBatches(batchIds));
+        return result;
+    }
+
+    private List<FinishedBatch> loadFinishedBatches(Collection<Long> ids) {
+        List<Long> distinct = ids.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinct.isEmpty()) {
+            return List.of();
+        }
+        return finishedBatchMapper.selectBatchIds(distinct);
     }
 
     private Map<String, Object> loadShipmentData(List<Long> finishedBatchIds) {

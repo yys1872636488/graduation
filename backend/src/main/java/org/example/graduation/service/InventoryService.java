@@ -30,6 +30,12 @@ public interface InventoryService {
     void returnFinished(Long finishedBatchId, BigDecimal quantity,
                          String businessNo, String remark);
 
+    void returnFinishedAfterSales(Long finishedBatchId, BigDecimal quantity,
+                                  String businessNo, String remark);
+
+    void recordQuarantine(Long finishedBatchId, Long warehouseId, BigDecimal quantity,
+                          String businessNo, String remark);
+
     void salesOutbound(Long finishedBatchId, BigDecimal quantity,
                        String businessNo, String remark);
 }

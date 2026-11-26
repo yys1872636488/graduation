@@ -20,8 +20,10 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -114,15 +116,28 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private List<MenuVO> buildMenuTree(List<SysPermission> menus) {
-        Map<Long, List<SysPermission>> grouped = menus.stream()
+        // 防御性处理：角色配置可能只勾选了子菜单而没有勾选父菜单。
+        // 这里沿 parent_id 向上补齐祖先菜单，避免孤儿子菜单被丢弃后整个菜单消失。
+        Map<Long, SysPermission> allById = sysPermissionMapper.selectList(null).stream()
+                .collect(Collectors.toMap(SysPermission::getId, permission -> permission));
+        Set<Long> expandedIds = new LinkedHashSet<>();
+        for (SysPermission menu : menus) {
+            SysPermission current = menu;
+            while (current != null && expandedIds.add(current.getId())) {
+                Long parentId = current.getParentId();
+                current = parentId == null || parentId == 0L ? null : allById.get(parentId);
+            }
+        }
+
+        Map<Long, List<SysPermission>> grouped = expandedIds.stream()
+                .map(allById::get)
+                .filter(permission -> permission != null && "menu".equals(permission.getType()))
                 .collect(Collectors.groupingBy(SysPermission::getParentId));
 
-        List<MenuVO> roots = grouped.getOrDefault(0L, new ArrayList<>()).stream()
+        return grouped.getOrDefault(0L, new ArrayList<>()).stream()
                 .sorted(Comparator.comparingInt(SysPermission::getSortOrder))
                 .map(p -> convertToMenuVO(p, grouped))
                 .collect(Collectors.toList());
-
-        return roots;
     }
 
     private MenuVO convertToMenuVO(SysPermission permission, Map<Long, List<SysPermission>> grouped) {

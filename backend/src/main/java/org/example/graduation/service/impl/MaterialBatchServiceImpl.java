@@ -7,10 +7,12 @@ import org.example.graduation.common.BusinessException;
 import org.example.graduation.entity.ArrivalRecord;
 import org.example.graduation.entity.Material;
 import org.example.graduation.entity.MaterialBatch;
+import org.example.graduation.entity.MaterialDisposition;
 import org.example.graduation.entity.PurchaseOrder;
 import org.example.graduation.entity.Supplier;
 import org.example.graduation.mapper.ArrivalRecordMapper;
 import org.example.graduation.mapper.MaterialBatchMapper;
+import org.example.graduation.mapper.MaterialDispositionMapper;
 import org.example.graduation.mapper.MaterialMapper;
 import org.example.graduation.mapper.PurchaseOrderMapper;
 import org.example.graduation.mapper.SupplierMapper;
@@ -34,6 +36,7 @@ public class MaterialBatchServiceImpl implements MaterialBatchService {
     private final SupplierMapper supplierMapper;
     private final PurchaseOrderMapper orderMapper;
     private final ArrivalRecordMapper arrivalMapper;
+    private final MaterialDispositionMapper dispositionMapper;
 
     @Override
     public Page<MaterialBatchVO> list(Integer page, Integer size, String keyword,
@@ -58,13 +61,16 @@ public class MaterialBatchServiceImpl implements MaterialBatchService {
                 records.stream().map(MaterialBatch::getPurchaseOrderId).toList());
         Map<Long, ArrivalRecord> arrivals = loadArrivals(
                 records.stream().map(MaterialBatch::getArrivalId).toList());
+        Map<Long, MaterialDisposition> dispositions = loadDispositions(
+                records.stream().map(MaterialBatch::getId).toList());
 
         List<MaterialBatchVO> vos = records.stream()
                 .map(batch -> toVO(batch,
                         materials.get(batch.getMaterialId()),
                         suppliers.get(batch.getSupplierId()),
                         orders.get(batch.getPurchaseOrderId()),
-                        arrivals.get(batch.getArrivalId())))
+                        arrivals.get(batch.getArrivalId()),
+                        dispositions.get(batch.getId())))
                 .toList();
 
         Page<MaterialBatchVO> result = new Page<>(
@@ -79,15 +85,21 @@ public class MaterialBatchServiceImpl implements MaterialBatchService {
         if (batch == null) {
             throw new BusinessException("原材料批次不存在");
         }
+        MaterialDisposition disposition = dispositionMapper.selectOne(
+                new LambdaQueryWrapper<MaterialDisposition>()
+                        .eq(MaterialDisposition::getBatchId, batch.getId())
+                        .last("LIMIT 1"));
         return toVO(batch,
                 materialMapper.selectById(batch.getMaterialId()),
                 supplierMapper.selectById(batch.getSupplierId()),
                 orderMapper.selectById(batch.getPurchaseOrderId()),
-                arrivalMapper.selectById(batch.getArrivalId()));
+                arrivalMapper.selectById(batch.getArrivalId()),
+                disposition);
     }
 
     private MaterialBatchVO toVO(MaterialBatch batch, Material material, Supplier supplier,
-                                 PurchaseOrder order, ArrivalRecord arrival) {
+                                 PurchaseOrder order, ArrivalRecord arrival,
+                                 MaterialDisposition disposition) {
         return MaterialBatchVO.builder()
                 .id(batch.getId())
                 .batchNo(batch.getBatchNo())
@@ -106,6 +118,12 @@ public class MaterialBatchServiceImpl implements MaterialBatchService {
                 .unit(batch.getUnit())
                 .arrivalDate(batch.getArrivalDate())
                 .inspectionStatus(batch.getInspectionStatus())
+                .disposition(batch.getDisposition())
+                .qualityStatus(batch.getQualityStatus())
+                .dispositionQuantity(disposition == null ? null : disposition.getQuantity())
+                .dispositionDate(disposition == null ? null : disposition.getDispositionDate())
+                .dispositionReason(disposition == null ? null : disposition.getReason())
+                .dispositionApprover(disposition == null ? null : disposition.getApprover())
                 .availableQuantity(batch.getAvailableQuantity())
                 .createdAt(batch.getCreatedAt())
                 .build();
@@ -145,6 +163,18 @@ public class MaterialBatchServiceImpl implements MaterialBatchService {
         }
         return arrivalMapper.selectBatchIds(distinct).stream()
                 .collect(Collectors.toMap(ArrivalRecord::getId, arrival -> arrival));
+    }
+
+    private Map<Long, MaterialDisposition> loadDispositions(Collection<Long> batchIds) {
+        List<Long> distinct = distinct(batchIds);
+        if (distinct.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return dispositionMapper.selectList(new LambdaQueryWrapper<MaterialDisposition>()
+                        .in(MaterialDisposition::getBatchId, distinct))
+                .stream()
+                .collect(Collectors.toMap(MaterialDisposition::getBatchId, item -> item,
+                        (a, b) -> a));
     }
 
     private List<Long> distinct(Collection<Long> ids) {

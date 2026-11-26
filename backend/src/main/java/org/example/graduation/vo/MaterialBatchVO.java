@@ -32,6 +32,12 @@ public class MaterialBatchVO {
     private String unit;
     private LocalDate arrivalDate;
     private String inspectionStatus;
+    private String disposition;
+    private String qualityStatus;
+    private BigDecimal dispositionQuantity;
+    private LocalDate dispositionDate;
+    private String dispositionReason;
+    private String dispositionApprover;
     private BigDecimal availableQuantity;
     private LocalDateTime createdAt;
 }

@@ -11,6 +11,7 @@ import org.example.graduation.dto.ProductionProgressDTO;
 import org.example.graduation.dto.QualityDispositionDTO;
 import org.example.graduation.dto.WorkOrderCancelDTO;
 import org.example.graduation.dto.WorkOrderSaveDTO;
+import org.example.graduation.dto.WorkOrderTerminateDTO;
 import org.example.graduation.service.WorkOrderService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -65,6 +66,13 @@ public class WorkOrderController {
         return Result.success();
     }
 
+    @PostMapping("/work-orders/{id}/terminate")
+    @PreAuthorize("hasAuthority('production:order:cancel')")
+    public Result<?> terminate(@PathVariable Long id,
+                               @Valid @RequestBody WorkOrderTerminateDTO dto) {
+        return Result.success(workOrderService.terminate(id, dto));
+    }
+
     @GetMapping("/work-orders/{id}/status-logs")
     @PreAuthorize("hasAuthority('production:order:read')")
     public Result<?> statusLogs(@PathVariable Long id) {
@@ -72,7 +80,7 @@ public class WorkOrderController {
     }
 
     @PostMapping("/work-orders/{id}/material-issues")
-    @PreAuthorize("hasAuthority('production:issue-material')")
+    @PreAuthorize("hasAnyAuthority('production:issue-material', 'inventory:issue-material')")
     public Result<?> createIssue(@PathVariable Long id,
                                  @Valid @RequestBody MaterialIssueCreateDTO dto) {
         return Result.success(workOrderService.createIssue(id, dto));
@@ -88,7 +96,7 @@ public class WorkOrderController {
     }
 
     @PostMapping("/material-issues/{id}/return")
-    @PreAuthorize("hasAuthority('production:issue-material')")
+    @PreAuthorize("hasAnyAuthority('production:issue-material', 'inventory:issue-material')")
     public Result<?> returnIssue(@PathVariable Long id,
                                  @Valid @RequestBody MaterialReturnDTO dto) {
         return Result.success(workOrderService.returnIssue(id, dto));
@@ -122,6 +130,17 @@ public class WorkOrderController {
                                      @RequestParam(defaultValue = "10") Integer size,
                                      @RequestParam(required = false) String keyword) {
         return Result.success(workOrderService.listInspections(page, size, keyword));
+    }
+
+    @GetMapping("/quality-dispositions")
+    @PreAuthorize("hasAuthority('production:order:read')")
+    public Result<?> listDispositions(@RequestParam(defaultValue = "1") Integer page,
+                                      @RequestParam(defaultValue = "10") Integer size,
+                                      @RequestParam(required = false) String keyword,
+                                      @RequestParam(required = false) Long workOrderId,
+                                      @RequestParam(required = false) Long inspectionId) {
+        return Result.success(workOrderService.listDispositions(
+                page, size, keyword, workOrderId, inspectionId));
     }
 
     @PostMapping("/quality-dispositions")

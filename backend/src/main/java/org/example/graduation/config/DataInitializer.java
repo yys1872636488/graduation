@@ -231,7 +231,7 @@ public class DataInitializer implements CommandLineRunner {
                 "purchase:read", "purchase:create", "purchase:edit", "purchase:submit",
                 "arrival:read", "arrival:register",
                 "batch:read",
-                "basic:supplier", "basic:material",
+                "basic", "basic:supplier", "basic:material",
                 "supplier:read", "material:read",
                 "inspection", "inspection:record",
                 "traceability", "traceability:forward", "traceability:reverse", "traceability:statistics",
@@ -253,10 +253,10 @@ public class DataInitializer implements CommandLineRunner {
                 "production:qc-write", "production:qc-review",
                 "production:plan:release", "production:order:start",
                 "production:order:report", "production:order:cancel",
-                "basic:supplier", "basic:material", "basic:product", "basic:sku",
+                "basic", "basic:supplier", "basic:material", "basic:product", "basic:sku",
                 "supplier:read", "material:read", "product:read", "sku:read",
-                "procurement:batch", "batch:read",
-                "warehouse:inventory", "inventory:read",
+                "procurement", "procurement:batch", "batch:read",
+                "warehouse", "warehouse:inventory", "inventory:read",
                 "traceability", "traceability:forward", "traceability:reverse", "traceability:statistics",
                 "traceability:read", "statistics:read"
         );
@@ -271,9 +271,10 @@ public class DataInitializer implements CommandLineRunner {
                 "sales", "sales:order", "sales:shipment", "sales:aftersale",
                 "sales:read", "sales:create", "sales:edit", "sales:ship",
                 "after-sales:read", "after-sales:handle",
-                "basic:supplier", "basic:material", "basic:product", "basic:sku", "basic:warehouse",
+                "production", "production:issue", "production:issue-material", "production:order:read",
+                "basic", "basic:supplier", "basic:material", "basic:product", "basic:sku", "basic:warehouse",
                 "supplier:read", "material:read", "product:read", "sku:read", "warehouse:read",
-                "procurement:batch", "batch:read",
+                "procurement", "procurement:batch", "batch:read",
                 "traceability", "traceability:forward", "traceability:reverse", "traceability:statistics",
                 "traceability:read", "statistics:read"
         );

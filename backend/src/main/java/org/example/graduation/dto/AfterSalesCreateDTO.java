@@ -1,11 +1,13 @@
 package org.example.graduation.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @Data
 public class AfterSalesCreateDTO {
@@ -13,9 +15,12 @@ public class AfterSalesCreateDTO {
     @NotNull(message = "请选择销售订单")
     private Long salesOrderId;
 
+    @NotNull(message = "请选择发货单")
     private Long shipmentId;
 
     private Long finishedBatchId;
+
+    private Long warehouseId;
 
     @NotBlank(message = "请选择售后类型")
     private String type;
@@ -30,4 +35,7 @@ public class AfterSalesCreateDTO {
     private String handler;
 
     private String remark;
+
+    @Valid
+    private List<AfterSalesItemDTO> items;
 }

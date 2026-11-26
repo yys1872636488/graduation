@@ -7,11 +7,14 @@ import org.example.graduation.common.BusinessException;
 import org.example.graduation.common.ProductionStatus;
 import org.example.graduation.common.SalesStatus;
 import org.example.graduation.dto.AfterSalesCreateDTO;
+import org.example.graduation.dto.AfterSalesDispositionDTO;
+import org.example.graduation.dto.AfterSalesItemDTO;
 import org.example.graduation.dto.AfterSalesProcessDTO;
 import org.example.graduation.dto.SalesOrderItemDTO;
 import org.example.graduation.dto.SalesOrderSaveDTO;
 import org.example.graduation.dto.ShipmentCreateDTO;
 import org.example.graduation.dto.ShipmentItemDTO;
+import org.example.graduation.entity.AfterSalesItem;
 import org.example.graduation.entity.AfterSalesRecord;
 import org.example.graduation.entity.FinishedBatch;
 import org.example.graduation.entity.Product;
@@ -20,6 +23,8 @@ import org.example.graduation.entity.SalesOrder;
 import org.example.graduation.entity.SalesOrderItem;
 import org.example.graduation.entity.Shipment;
 import org.example.graduation.entity.ShipmentItem;
+import org.example.graduation.entity.Warehouse;
+import org.example.graduation.mapper.AfterSalesItemMapper;
 import org.example.graduation.mapper.AfterSalesRecordMapper;
 import org.example.graduation.mapper.FinishedBatchMapper;
 import org.example.graduation.mapper.ProductMapper;
@@ -28,9 +33,11 @@ import org.example.graduation.mapper.SalesOrderItemMapper;
 import org.example.graduation.mapper.SalesOrderMapper;
 import org.example.graduation.mapper.ShipmentItemMapper;
 import org.example.graduation.mapper.ShipmentMapper;
+import org.example.graduation.mapper.WarehouseMapper;
 import org.example.graduation.security.CurrentUserProvider;
 import org.example.graduation.service.InventoryService;
 import org.example.graduation.service.SalesService;
+import org.example.graduation.vo.AfterSalesItemVO;
 import org.example.graduation.vo.AfterSalesVO;
 import org.example.graduation.vo.SalesOrderItemVO;
 import org.example.graduation.vo.SalesOrderVO;
@@ -43,11 +50,16 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -62,13 +74,23 @@ public class SalesServiceImpl implements SalesService {
             SalesStatus.AFTER_PENDING, SalesStatus.AFTER_PROCESSING,
             SalesStatus.AFTER_PENDING_ACCEPTANCE, SalesStatus.AFTER_COMPLETED,
             SalesStatus.AFTER_CLOSED);
+    private static final Set<String> AFTER_DISPOSITIONS = Set.of(
+            SalesStatus.DISPOSITION_RESTOCK, SalesStatus.DISPOSITION_REPAIR,
+            SalesStatus.DISPOSITION_QUARANTINE, SalesStatus.DISPOSITION_SCRAP);
+    private static final Map<String, Set<String>> AFTER_STATUS_TRANSITIONS = Map.of(
+            SalesStatus.AFTER_PENDING, Set.of(SalesStatus.AFTER_PROCESSING),
+            SalesStatus.AFTER_PROCESSING, Set.of(SalesStatus.AFTER_PENDING_ACCEPTANCE),
+            SalesStatus.AFTER_PENDING_ACCEPTANCE,
+            Set.of(SalesStatus.AFTER_COMPLETED, SalesStatus.AFTER_CLOSED));
 
     private final SalesOrderMapper orderMapper;
     private final SalesOrderItemMapper orderItemMapper;
     private final ShipmentMapper shipmentMapper;
     private final ShipmentItemMapper shipmentItemMapper;
     private final AfterSalesRecordMapper afterSalesMapper;
+    private final AfterSalesItemMapper afterSalesItemMapper;
     private final FinishedBatchMapper finishedBatchMapper;
+    private final WarehouseMapper warehouseMapper;
     private final ProductSkuMapper skuMapper;
     private final ProductMapper productMapper;
     private final InventoryService inventoryService;
@@ -77,10 +99,11 @@ public class SalesServiceImpl implements SalesService {
     @Override
     public Page<SalesOrderVO> listOrders(Integer page, Integer size,
                                          String keyword, String status) {
+        List<String> statuses = parseStatuses(status);
         Page<SalesOrder> orderPage = orderMapper.selectPage(new Page<>(page, size),
                 new LambdaQueryWrapper<SalesOrder>()
                         .like(StringUtils.hasText(keyword), SalesOrder::getOrderNo, keyword)
-                        .eq(StringUtils.hasText(status), SalesOrder::getStatus, status)
+                        .in(!statuses.isEmpty(), SalesOrder::getStatus, statuses)
                         .orderByDesc(SalesOrder::getCreatedAt));
         List<SalesOrder> records = orderPage.getRecords();
         Map<Long, List<SalesOrderItem>> itemsByOrder = loadOrderItems(
@@ -149,7 +172,7 @@ public class SalesServiceImpl implements SalesService {
         }
         Long activeShipments = shipmentMapper.selectCount(new LambdaQueryWrapper<Shipment>()
                 .eq(Shipment::getOrderId, id)
-                .eq(Shipment::getStatus, "SHIPPED"));
+                .eq(Shipment::getStatus, SalesStatus.SHIPMENT_SHIPPED));
         if (activeShipments != null && activeShipments > 0) {
             throw new BusinessException("订单已有发货记录，不能编辑");
         }
@@ -208,6 +231,18 @@ public class SalesServiceImpl implements SalesService {
 
     @Override
     @Transactional
+    public SalesOrderVO completeOrder(Long id) {
+        SalesOrder order = requireOrder(id);
+        if (!SalesStatus.ORDER_SHIPPED.equals(order.getStatus())) {
+            throw new BusinessException("只有已发货的销售订单可以确认完成");
+        }
+        order.setStatus(SalesStatus.ORDER_COMPLETED);
+        orderMapper.updateById(order);
+        return orderDetail(id);
+    }
+
+    @Override
+    @Transactional
     public ShipmentVO createShipment(Long orderId, ShipmentCreateDTO dto) {
         SalesOrder order = requireOrder(orderId);
         if (!SalesStatus.ORDER_PENDING_SHIPMENT.equals(order.getStatus())
@@ -229,7 +264,7 @@ public class SalesServiceImpl implements SalesService {
         shipment.setShipmentDate(dto.getShipmentDate());
         shipment.setLogisticsNo(dto.getLogisticsNo() == null ? "" : dto.getLogisticsNo());
         shipment.setOperator(dto.getOperator() == null ? "" : dto.getOperator());
-        shipment.setStatus("SHIPPED");
+        shipment.setStatus(SalesStatus.SHIPMENT_SHIPPED);
         shipment.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
         shipment.setCreatedBy(currentUserProvider.getUserId());
         shipmentMapper.insert(shipment);
@@ -292,7 +327,7 @@ public class SalesServiceImpl implements SalesService {
         if (shipment == null) {
             throw new BusinessException("发货单不存在");
         }
-        if (!"SHIPPED".equals(shipment.getStatus())) {
+        if (!SalesStatus.SHIPMENT_SHIPPED.equals(shipment.getStatus())) {
             throw new BusinessException("该发货单已撤销");
         }
         Long afterSalesCount = afterSalesMapper.selectCount(new LambdaQueryWrapper<AfterSalesRecord>()
@@ -301,6 +336,9 @@ public class SalesServiceImpl implements SalesService {
             throw new BusinessException("该发货单已有售后记录，不能撤销");
         }
         SalesOrder order = requireOrder(shipment.getOrderId());
+        if (SalesStatus.ORDER_COMPLETED.equals(order.getStatus())) {
+            throw new BusinessException("订单已完成，不能撤销发货");
+        }
         List<ShipmentItem> items = shipmentItemMapper.selectList(
                 new LambdaQueryWrapper<ShipmentItem>()
                         .eq(ShipmentItem::getShipmentId, id));
@@ -329,7 +367,7 @@ public class SalesServiceImpl implements SalesService {
                 ? SalesStatus.ORDER_PENDING_SHIPMENT : SalesStatus.ORDER_PARTIAL_SHIPPED);
         orderMapper.updateById(order);
 
-        shipment.setStatus("CANCELLED");
+        shipment.setStatus(SalesStatus.SHIPMENT_CANCELLED);
         shipment.setCancelReason(reason.trim());
         shipmentMapper.updateById(shipment);
         return toShipmentVO(shipment, order, null);
@@ -356,11 +394,12 @@ public class SalesServiceImpl implements SalesService {
     @Override
     public Page<AfterSalesVO> listAfterSales(Integer page, Integer size,
                                              String keyword, String status) {
+        List<String> statuses = parseStatuses(status);
         Page<AfterSalesRecord> recordPage = afterSalesMapper.selectPage(
                 new Page<>(page, size),
                 new LambdaQueryWrapper<AfterSalesRecord>()
                         .like(StringUtils.hasText(keyword), AfterSalesRecord::getRecordNo, keyword)
-                        .eq(StringUtils.hasText(status), AfterSalesRecord::getStatus, status)
+                        .in(!statuses.isEmpty(), AfterSalesRecord::getStatus, statuses)
                         .orderByDesc(AfterSalesRecord::getCreatedAt));
         List<AfterSalesRecord> records = recordPage.getRecords();
         Map<Long, SalesOrder> orders = loadOrders(
@@ -382,32 +421,110 @@ public class SalesServiceImpl implements SalesService {
     }
 
     @Override
+    @Transactional
     public AfterSalesVO createAfterSales(AfterSalesCreateDTO dto) {
         String type = dto.getType() == null ? "" : dto.getType().toUpperCase();
         if (!AFTER_TYPES.contains(type)) {
             throw new BusinessException("售后类型不合法");
         }
         SalesOrder order = requireOrder(dto.getSalesOrderId());
-        Shipment shipment = null;
-        if (dto.getShipmentId() != null) {
-            shipment = shipmentMapper.selectById(dto.getShipmentId());
-            if (shipment == null || !order.getId().equals(shipment.getOrderId())) {
-                throw new BusinessException("发货单不属于该销售订单");
-            }
+        if (dto.getShipmentId() == null) {
+            throw new BusinessException("请选择发货单");
         }
-        FinishedBatch batch = null;
-        if (dto.getFinishedBatchId() != null) {
-            batch = finishedBatchMapper.selectById(dto.getFinishedBatchId());
+        Shipment shipment = shipmentMapper.selectById(dto.getShipmentId());
+        if (shipment == null || !order.getId().equals(shipment.getOrderId())) {
+            throw new BusinessException("发货单不属于该销售订单");
+        }
+        if (!SalesStatus.SHIPMENT_SHIPPED.equals(shipment.getStatus())) {
+            throw new BusinessException("只有已发货的发货单可以创建售后");
+        }
+
+        List<AfterSalesItemDTO> itemDtos = dto.getItems() == null ? List.of() : dto.getItems();
+        boolean isReturn = SalesStatus.TYPE_RETURN.equals(type);
+        if (isReturn && itemDtos.isEmpty()) {
+            throw new BusinessException("退货售后必须选择退货批次");
+        }
+
+        List<ShipmentItem> shipmentItems = shipmentItemMapper.selectList(
+                new LambdaQueryWrapper<ShipmentItem>()
+                        .eq(ShipmentItem::getShipmentId, shipment.getId()));
+        Map<Long, ShipmentItem> shipmentItemById = shipmentItems.stream()
+                .collect(Collectors.toMap(ShipmentItem::getId, item -> item));
+        Map<Long, BigDecimal> shippedByBatch = new HashMap<>();
+        for (ShipmentItem shipmentItem : shipmentItems) {
+            shippedByBatch.merge(shipmentItem.getFinishedBatchId(),
+                    shipmentItem.getQuantity(), BigDecimal::add);
+        }
+
+        Map<Long, AfterSalesItemDTO> grouped = new LinkedHashMap<>();
+        for (AfterSalesItemDTO itemDto : itemDtos) {
+            if (itemDto == null || itemDto.getShipmentItemId() == null
+                    || itemDto.getFinishedBatchId() == null || itemDto.getQuantity() == null
+                    || itemDto.getQuantity().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessException("售后明细参数不完整");
+            }
+            ShipmentItem shipmentItem = shipmentItemById.get(itemDto.getShipmentItemId());
+            if (shipmentItem == null
+                    || !shipmentItem.getFinishedBatchId().equals(itemDto.getFinishedBatchId())) {
+                throw new BusinessException("售后批次不在该发货单明细中");
+            }
+            grouped.merge(itemDto.getFinishedBatchId(), itemDto, (a, b) -> {
+                a.setQuantity(a.getQuantity().add(b.getQuantity()));
+                return a;
+            });
+        }
+
+        Map<Long, BigDecimal> returnedByBatch = loadReturnedQuantities(grouped.keySet());
+        Map<Long, FinishedBatch> batchById = new HashMap<>();
+        BigDecimal totalReturn = BigDecimal.ZERO;
+        for (Map.Entry<Long, AfterSalesItemDTO> entry : grouped.entrySet()) {
+            Long batchId = entry.getKey();
+            BigDecimal quantity = entry.getValue().getQuantity();
+            BigDecimal shipped = shippedByBatch.getOrDefault(batchId, BigDecimal.ZERO);
+            BigDecimal returned = returnedByBatch.getOrDefault(batchId, BigDecimal.ZERO);
+            BigDecimal returnable = shipped.subtract(returned);
+            if (quantity.compareTo(returnable) > 0) {
+                throw new BusinessException("退货数量不能超过可退数量 "
+                        + returnable.stripTrailingZeros().toPlainString());
+            }
+            FinishedBatch batch = finishedBatchMapper.selectById(batchId);
             if (batch == null) {
                 throw new BusinessException("成品批次不存在");
             }
+            batchById.put(batchId, batch);
+            totalReturn = totalReturn.add(quantity);
+        }
+
+        Long recordWarehouseId = dto.getWarehouseId();
+        if (recordWarehouseId == null) {
+            recordWarehouseId = batchById.values().stream()
+                    .map(FinishedBatch::getWarehouseId)
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (isReturn && recordWarehouseId == null) {
+            throw new BusinessException("退回仓库不能为空，请先完成成品入库");
+        }
+        if (recordWarehouseId != null && warehouseMapper.selectById(recordWarehouseId) == null) {
+            throw new BusinessException("退回仓库不存在");
+        }
+
+        Long recordBatchId = dto.getFinishedBatchId();
+        if (grouped.size() == 1) {
+            recordBatchId = grouped.keySet().iterator().next();
+        } else if (grouped.size() > 1) {
+            recordBatchId = null;
         }
 
         AfterSalesRecord record = new AfterSalesRecord();
         record.setRecordNo(generateAfterSalesNo());
         record.setSalesOrderId(order.getId());
-        record.setShipmentId(dto.getShipmentId());
-        record.setFinishedBatchId(dto.getFinishedBatchId());
+        record.setShipmentId(shipment.getId());
+        record.setFinishedBatchId(recordBatchId);
+        record.setReturnQuantity(totalReturn);
+        record.setWarehouseId(recordWarehouseId);
+        record.setAcceptedQuantity(BigDecimal.ZERO);
         record.setType(type);
         record.setDescription(dto.getDescription() == null ? "" : dto.getDescription());
         record.setApplyDate(dto.getApplyDate());
@@ -415,9 +532,28 @@ public class SalesServiceImpl implements SalesService {
         record.setConclusion("");
         record.setAcceptanceResult("");
         record.setHandler(dto.getHandler() == null ? "" : dto.getHandler());
+        record.setCreatedBy(currentUserProvider.getUserId());
         record.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
         afterSalesMapper.insert(record);
-        return toAfterSalesVO(record, order, shipment, batch);
+
+        for (Map.Entry<Long, AfterSalesItemDTO> entry : grouped.entrySet()) {
+            FinishedBatch batch = batchById.get(entry.getKey());
+            AfterSalesItem item = new AfterSalesItem();
+            item.setAfterSalesId(record.getId());
+            item.setShipmentItemId(entry.getValue().getShipmentItemId());
+            item.setFinishedBatchId(entry.getKey());
+            item.setQuantity(entry.getValue().getQuantity());
+            item.setDisposition("");
+            item.setWarehouseId(batch.getWarehouseId() != null
+                    ? batch.getWarehouseId() : recordWarehouseId);
+            afterSalesItemMapper.insert(item);
+        }
+
+        FinishedBatch recordBatch = recordBatchId == null
+                ? null : finishedBatchMapper.selectById(recordBatchId);
+        Warehouse warehouse = recordWarehouseId == null
+                ? null : warehouseMapper.selectById(recordWarehouseId);
+        return toAfterSalesVO(record, order, shipment, recordBatch, warehouse);
     }
 
     @Override
@@ -452,6 +588,7 @@ public class SalesServiceImpl implements SalesService {
     }
 
     @Override
+    @Transactional
     public AfterSalesVO processAfterSales(Long id, AfterSalesProcessDTO dto) {
         AfterSalesRecord record = afterSalesMapper.selectById(id);
         if (record == null) {
@@ -460,14 +597,67 @@ public class SalesServiceImpl implements SalesService {
         if (SalesStatus.AFTER_CANCELLED.equals(record.getStatus())) {
             throw new BusinessException("已撤销的售后记录不能处理");
         }
-        String status = dto.getStatus() == null ? "" : dto.getStatus().toUpperCase();
-        if (!AFTER_STATUSES.contains(status)) {
+        String target = dto.getStatus() == null ? "" : dto.getStatus().toUpperCase();
+        if (!AFTER_STATUSES.contains(target)) {
             throw new BusinessException("售后状态不合法");
         }
-        record.setStatus(status);
-        record.setConclusion(dto.getConclusion() == null ? "" : dto.getConclusion());
+        Set<String> allowed = AFTER_STATUS_TRANSITIONS.getOrDefault(record.getStatus(), Set.of());
+        if (!allowed.contains(target)) {
+            throw new BusinessException("不允许从 " + record.getStatus() + " 变更为 " + target);
+        }
+
+        if (SalesStatus.AFTER_COMPLETED.equals(target)
+                || SalesStatus.AFTER_CLOSED.equals(target)) {
+            if (!StringUtils.hasText(dto.getAcceptanceResult())) {
+                throw new BusinessException("完成前必须填写验收结果");
+            }
+            List<AfterSalesItem> items = afterSalesItemMapper.selectList(
+                    new LambdaQueryWrapper<AfterSalesItem>()
+                            .eq(AfterSalesItem::getAfterSalesId, id));
+            Set<Long> itemIds = items.stream()
+                    .map(AfterSalesItem::getId)
+                    .collect(Collectors.toSet());
+            Map<Long, String> dispositionById = new HashMap<>();
+            if (dto.getItems() != null) {
+                for (AfterSalesDispositionDTO itemDto : dto.getItems()) {
+                    if (itemDto == null || itemDto.getId() == null) {
+                        throw new BusinessException("售后处置参数不完整");
+                    }
+                    if (!itemIds.contains(itemDto.getId())) {
+                        throw new BusinessException("售后明细不属于该售后单");
+                    }
+                    dispositionById.put(itemDto.getId(),
+                            itemDto.getDisposition() == null
+                                    ? "" : itemDto.getDisposition().toUpperCase());
+                }
+            }
+
+            BigDecimal accepted = BigDecimal.ZERO;
+            for (AfterSalesItem item : items) {
+                String disposition = dispositionById.get(item.getId());
+                if (!AFTER_DISPOSITIONS.contains(disposition)) {
+                    throw new BusinessException("请为所有售后明细选择处置方式");
+                }
+                if (SalesStatus.DISPOSITION_RESTOCK.equals(disposition)) {
+                    inventoryService.returnFinishedAfterSales(item.getFinishedBatchId(),
+                            item.getQuantity(), record.getRecordNo(), "售后退货入库");
+                    accepted = accepted.add(item.getQuantity());
+                } else {
+                    inventoryService.recordQuarantine(item.getFinishedBatchId(),
+                            item.getWarehouseId(), item.getQuantity(), record.getRecordNo(),
+                            "售后" + disposition + "，不恢复可用库存");
+                }
+                item.setDisposition(disposition);
+                afterSalesItemMapper.updateById(item);
+            }
+            record.setAcceptedQuantity(accepted);
+        }
+
+        record.setStatus(target);
+        record.setConclusion(dto.getConclusion() == null
+                ? record.getConclusion() : dto.getConclusion());
         record.setAcceptanceResult(dto.getAcceptanceResult() == null
-                ? "" : dto.getAcceptanceResult());
+                ? record.getAcceptanceResult() : dto.getAcceptanceResult());
         record.setHandler(dto.getHandler() == null ? record.getHandler() : dto.getHandler());
         record.setRemark(dto.getRemark() == null ? record.getRemark() : dto.getRemark());
         afterSalesMapper.updateById(record);
@@ -477,7 +667,9 @@ public class SalesServiceImpl implements SalesService {
                 record.getShipmentId() == null ? null
                         : shipmentMapper.selectById(record.getShipmentId()),
                 record.getFinishedBatchId() == null ? null
-                        : finishedBatchMapper.selectById(record.getFinishedBatchId()));
+                        : finishedBatchMapper.selectById(record.getFinishedBatchId()),
+                record.getWarehouseId() == null ? null
+                        : warehouseMapper.selectById(record.getWarehouseId()));
     }
 
     // ==========================================================
@@ -533,9 +725,14 @@ public class SalesServiceImpl implements SalesService {
                 items.stream().map(ShipmentItem::getFinishedBatchId).toList());
         Map<Long, ProductSku> skus = loadSkus(
                 items.stream().map(ShipmentItem::getSkuId).toList());
+        Map<Long, BigDecimal> returnedByBatch = loadReturnedQuantities(
+                items.stream().map(ShipmentItem::getFinishedBatchId).toList());
         List<ShipmentItemVO> itemVOs = items.stream().map(item -> {
             FinishedBatch batch = batches.get(item.getFinishedBatchId());
             ProductSku sku = skus.get(item.getSkuId());
+            BigDecimal returned = returnedByBatch.getOrDefault(item.getFinishedBatchId(),
+                    BigDecimal.ZERO);
+            BigDecimal returnable = item.getQuantity().subtract(returned).max(BigDecimal.ZERO);
             return ShipmentItemVO.builder()
                     .id(item.getId())
                     .finishedBatchId(item.getFinishedBatchId())
@@ -543,6 +740,8 @@ public class SalesServiceImpl implements SalesService {
                     .skuId(item.getSkuId())
                     .skuCode(sku == null ? null : sku.getSkuCode())
                     .quantity(item.getQuantity())
+                    .returnedQuantity(returned)
+                    .returnableQuantity(returnable)
                     .remark(item.getRemark())
                     .build();
         }).toList();
@@ -565,6 +764,33 @@ public class SalesServiceImpl implements SalesService {
 
     private AfterSalesVO toAfterSalesVO(AfterSalesRecord record, SalesOrder order,
                                         Shipment shipment, FinishedBatch batch) {
+        Warehouse warehouse = record.getWarehouseId() == null
+                ? null : warehouseMapper.selectById(record.getWarehouseId());
+        return toAfterSalesVO(record, order, shipment, batch, warehouse);
+    }
+
+    private AfterSalesVO toAfterSalesVO(AfterSalesRecord record, SalesOrder order,
+                                        Shipment shipment, FinishedBatch batch,
+                                        Warehouse warehouse) {
+        List<AfterSalesItem> items = afterSalesItemMapper.selectList(
+                new LambdaQueryWrapper<AfterSalesItem>()
+                        .eq(AfterSalesItem::getAfterSalesId, record.getId())
+                        .orderByAsc(AfterSalesItem::getId));
+        Map<Long, FinishedBatch> itemBatches = loadFinishedBatches(
+                items.stream().map(AfterSalesItem::getFinishedBatchId).toList());
+        List<AfterSalesItemVO> itemVOs = items.stream().map(item -> {
+            FinishedBatch itemBatch = itemBatches.get(item.getFinishedBatchId());
+            return AfterSalesItemVO.builder()
+                    .id(item.getId())
+                    .shipmentItemId(item.getShipmentItemId())
+                    .finishedBatchId(item.getFinishedBatchId())
+                    .finishedBatchNo(itemBatch == null ? null : itemBatch.getBatchNo())
+                    .quantity(item.getQuantity())
+                    .disposition(item.getDisposition())
+                    .warehouseId(item.getWarehouseId())
+                    .build();
+        }).toList();
+
         return AfterSalesVO.builder()
                 .id(record.getId())
                 .recordNo(record.getRecordNo())
@@ -574,6 +800,10 @@ public class SalesServiceImpl implements SalesService {
                 .shipmentNo(shipment == null ? null : shipment.getShipmentNo())
                 .finishedBatchId(record.getFinishedBatchId())
                 .finishedBatchNo(batch == null ? null : batch.getBatchNo())
+                .returnQuantity(record.getReturnQuantity())
+                .warehouseId(record.getWarehouseId())
+                .warehouseName(warehouse == null ? null : warehouse.getName())
+                .acceptedQuantity(record.getAcceptedQuantity())
                 .type(record.getType())
                 .description(record.getDescription())
                 .applyDate(record.getApplyDate())
@@ -582,8 +812,10 @@ public class SalesServiceImpl implements SalesService {
                 .conclusion(record.getConclusion())
                 .acceptanceResult(record.getAcceptanceResult())
                 .handler(record.getHandler())
+                .createdBy(record.getCreatedBy())
                 .remark(record.getRemark())
                 .createdAt(record.getCreatedAt())
+                .items(itemVOs)
                 .build();
     }
 
@@ -648,6 +880,57 @@ public class SalesServiceImpl implements SalesService {
         }
         return finishedBatchMapper.selectBatchIds(distinct).stream()
                 .collect(Collectors.toMap(FinishedBatch::getId, batch -> batch));
+    }
+
+    /**
+     * 汇总某成品批次已被售后占用的退货数量（排除已撤销售后）。
+     */
+    private Map<Long, BigDecimal> loadReturnedQuantities(Collection<Long> batchIds) {
+        List<Long> distinct = batchIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinct.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<AfterSalesItem> items = afterSalesItemMapper.selectList(
+                new LambdaQueryWrapper<AfterSalesItem>()
+                        .in(AfterSalesItem::getFinishedBatchId, distinct));
+        if (items.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> recordIds = items.stream()
+                .map(AfterSalesItem::getAfterSalesId)
+                .distinct()
+                .toList();
+        Set<Long> cancelledIds = new HashSet<>();
+        for (AfterSalesRecord record : afterSalesMapper.selectBatchIds(recordIds)) {
+            if (SalesStatus.AFTER_CANCELLED.equals(record.getStatus())) {
+                cancelledIds.add(record.getId());
+            }
+        }
+        Map<Long, BigDecimal> result = new HashMap<>();
+        for (AfterSalesItem item : items) {
+            if (cancelledIds.contains(item.getAfterSalesId())) {
+                continue;
+            }
+            result.merge(item.getFinishedBatchId(), item.getQuantity(), BigDecimal::add);
+        }
+        return result;
+    }
+
+    /**
+     * 支持 status=PENDING_SHIPMENT,PARTIAL_SHIPPED 这类逗号分隔的多状态筛选，
+     * 同时保持原有单状态查询兼容。
+     */
+    private List<String> parseStatuses(String status) {
+        if (!StringUtils.hasText(status)) {
+            return List.of();
+        }
+        return Arrays.stream(status.split(","))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .toList();
     }
 
     private String generateOrderNo() {

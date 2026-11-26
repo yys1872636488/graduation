@@ -16,6 +16,9 @@ public class FinishedInspection {
     private Long id;
 
     private String inspectionNo;
+    private String inspectionType;
+    private Long parentInspectionId;
+    private BigDecimal recheckQuantity;
     private Long workOrderId;
     private Long productId;
     private Long skuId;

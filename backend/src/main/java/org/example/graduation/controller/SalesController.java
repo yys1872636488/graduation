@@ -55,6 +55,12 @@ public class SalesController {
         return Result.success();
     }
 
+    @PostMapping("/sales-orders/{id}/complete")
+    @PreAuthorize("hasAuthority('sales:edit')")
+    public Result<?> completeOrder(@PathVariable Long id) {
+        return Result.success(salesService.completeOrder(id));
+    }
+
     @PostMapping("/sales-orders/{id}/shipments")
     @PreAuthorize("hasAuthority('sales:ship')")
     public Result<?> createShipment(@PathVariable Long id,

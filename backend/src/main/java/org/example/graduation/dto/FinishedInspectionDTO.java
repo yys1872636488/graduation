@@ -12,6 +12,14 @@ import java.time.LocalDateTime;
 @Data
 public class FinishedInspectionDTO {
 
+    /** FIRST 或 RECHECK，为空时按 FIRST 处理 */
+    private String inspectionType;
+
+    private Long parentInspectionId;
+
+    @DecimalMin(value = "0", message = "复检数量不能为负数")
+    private BigDecimal recheckQuantity;
+
     @NotNull(message = "请输入送检数量")
     @DecimalMin(value = "0.01", message = "送检数量必须大于0")
     private BigDecimal inspectedQuantity;

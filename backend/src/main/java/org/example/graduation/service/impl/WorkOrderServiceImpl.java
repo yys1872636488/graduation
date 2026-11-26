@@ -4,7 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.example.graduation.common.BusinessException;
+import org.example.graduation.common.ProcurementStatus;
 import org.example.graduation.common.ProductionStatus;
+import org.example.graduation.common.SalesStatus;
 import org.example.graduation.service.InventoryService;
 import org.example.graduation.service.ProductionWorkflowService;
 import org.example.graduation.dto.FinishedBatchCreateDTO;
@@ -16,6 +18,7 @@ import org.example.graduation.dto.MaterialReturnItemDTO;
 import org.example.graduation.dto.ProductionProgressDTO;
 import org.example.graduation.dto.QualityDispositionDTO;
 import org.example.graduation.dto.WorkOrderSaveDTO;
+import org.example.graduation.dto.WorkOrderTerminateDTO;
 import org.example.graduation.entity.FinishedBatch;
 import org.example.graduation.entity.FinishedBatchMaterial;
 import org.example.graduation.entity.FinishedInspection;
@@ -80,6 +83,12 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             ProductionStatus.DISPOSITION_REWORK,
             ProductionStatus.DISPOSITION_RECHECK,
             ProductionStatus.DISPOSITION_SCRAP);
+
+    private record InspectionStat(BigDecimal disposedQuantity,
+                                  BigDecimal scrappedQuantity,
+                                  BigDecimal recheckedQuantity,
+                                  BigDecimal unresolvedQuantity) {
+    }
 
     private final WorkOrderMapper workOrderMapper;
     private final ProductionPlanMapper planMapper;
@@ -168,12 +177,26 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         vo.setProgressRecords(progress);
         vo.setInspections(inspections);
         vo.setBatches(batches);
+        vo.setNetIssuedQuantity(netIssuedQuantity(order.getId()));
+        Map<Long, String> inspectionNos = inspections.stream()
+                .collect(Collectors.toMap(FinishedInspectionVO::getId,
+                        FinishedInspectionVO::getInspectionNo));
+        List<QualityDispositionVO> dispositions = dispositionsOf(order.getId()).stream()
+                .map(item -> toDispositionVO(item, inspectionNos.get(item.getInspectionId()),
+                        order.getWorkOrderNo()))
+                .toList();
+        vo.setDispositions(dispositions);
         BigDecimal inspected = inspections.stream()
+                .filter(item -> ProductionStatus.INSPECTION_FIRST.equals(item.getInspectionType()))
                 .map(FinishedInspectionVO::getInspectedQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         vo.setInspectedQuantity(inspected);
         vo.setUninspectedQuantity(order.getCompletedQuantity()
                 .subtract(inspected).max(BigDecimal.ZERO));
+        BigDecimal unresolved = inspections.stream()
+                .map(item -> nz(item.getUnresolvedQuantity()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        vo.setUnresolvedQuantity(unresolved);
         BigDecimal batched = batches.stream()
                 .map(FinishedBatchVO::getQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -334,17 +357,155 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     @Override
     @Transactional
     public void cancel(Long id, String reason) {
-        WorkOrder order = requireOrder(id);
+        WorkOrder order = workOrderMapper.selectForUpdate(id);
+        if (order == null) {
+            throw new BusinessException("生产工单不存在");
+        }
         if (!ProductionStatus.WO_PENDING.equals(order.getStatus())) {
             throw new BusinessException("只有待生产状态的工单可以取消");
         }
+        if (!StringUtils.hasText(reason)) {
+            throw new BusinessException("请填写取消原因");
+        }
+        if (reason.trim().length() > 500) {
+            throw new BusinessException("取消原因不能超过500个字符");
+        }
+        if (batchMapper.selectCount(new LambdaQueryWrapper<FinishedBatch>()
+                .eq(FinishedBatch::getWorkOrderId, id)) > 0) {
+            throw new BusinessException("已生成成品批次，不能取消工单");
+        }
+        if (inspectionMapper.selectCount(new LambdaQueryWrapper<FinishedInspection>()
+                .eq(FinishedInspection::getWorkOrderId, id)) > 0) {
+            throw new BusinessException("已有质检记录，不能取消工单");
+        }
+        autoReturnMaterials(id, "工单取消自动退料");
         String from = order.getStatus();
         order.setStatus(ProductionStatus.WO_CANCELLED);
-        order.setCancelReason(reason == null ? "" : reason);
+        order.setCancelReason(reason.trim());
         workOrderMapper.updateById(order);
         workflowService.log("WORK_ORDER", order.getId(), from,
                 ProductionStatus.WO_CANCELLED, "取消工单：" + order.getCancelReason());
         workflowService.syncPlanStatus(order.getPlanId());
+    }
+
+    @Override
+    @Transactional
+    public WorkOrderVO terminate(Long id, WorkOrderTerminateDTO dto) {
+        WorkOrder order = workOrderMapper.selectForUpdate(id);
+        if (order == null) {
+            throw new BusinessException("生产工单不存在");
+        }
+        if (!ProductionStatus.WO_IN_PROGRESS.equals(order.getStatus())
+                && !ProductionStatus.WO_PENDING_QC.equals(order.getStatus())
+                && !ProductionStatus.WO_REWORKING.equals(order.getStatus())) {
+            throw new BusinessException("只有生产中、待质检或返工中的工单可以终止");
+        }
+        if (!StringUtils.hasText(dto.getReason())) {
+            throw new BusinessException("请填写终止原因");
+        }
+        if (dto.getReason().trim().length() > 500) {
+            throw new BusinessException("终止原因不能超过500个字符");
+        }
+        if (batchMapper.selectCount(new LambdaQueryWrapper<FinishedBatch>()
+                .eq(FinishedBatch::getWorkOrderId, id)) > 0) {
+            throw new BusinessException("已生成成品批次，不能直接终止工单");
+        }
+        List<FinishedInspection> inspections = inspectionsOf(id);
+        BigDecimal qualified = inspections.stream()
+                .map(item -> nz(item.getQualifiedQuantity()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (qualified.compareTo(BigDecimal.ZERO) > 0) {
+            throw new BusinessException("已有质检合格数量，请先生成成品批次或处理后再终止");
+        }
+        BigDecimal unresolved = unresolvedQuantity(id);
+        if (unresolved.compareTo(BigDecimal.ZERO) > 0) {
+            throw new BusinessException("存在未结不合格数量 "
+                    + unresolved.stripTrailingZeros().toPlainString() + "，请先处置");
+        }
+        BigDecimal actual = dto.getCompletedQuantity();
+        if (actual == null) {
+            throw new BusinessException("请输入实际完成数量");
+        }
+        if (actual.compareTo(nz(order.getCompletedQuantity())) < 0) {
+            throw new BusinessException("实际完成数量不能小于已报工数量");
+        }
+        if (actual.compareTo(nz(order.getPlannedQuantity())) > 0) {
+            throw new BusinessException("实际完成数量不能超过计划数量");
+        }
+
+        autoReturnMaterials(id, "工单终止自动退料");
+        String from = order.getStatus();
+        order.setCompletedQuantity(actual);
+        order.setTerminatedQuantity(nz(order.getPlannedQuantity())
+                .subtract(actual).max(BigDecimal.ZERO));
+        order.setStatus(ProductionStatus.WO_TERMINATED);
+        order.setTerminateReason(dto.getReason().trim());
+        order.setTerminatedAt(LocalDateTime.now());
+        order.setActualEndTime(LocalDateTime.now());
+        workOrderMapper.updateById(order);
+        workflowService.log("WORK_ORDER", order.getId(), from,
+                ProductionStatus.WO_TERMINATED, "终止工单：" + order.getTerminateReason());
+        workflowService.syncPlanStatus(order.getPlanId());
+        return detail(id);
+    }
+
+    private BigDecimal netIssuedQuantity(Long workOrderId) {
+        List<MaterialIssue> issues = issueMapper.selectList(
+                new LambdaQueryWrapper<MaterialIssue>()
+                        .eq(MaterialIssue::getWorkOrderId, workOrderId));
+        if (issues.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        List<Long> issueIds = issues.stream().map(MaterialIssue::getId).toList();
+        return issueItemMapper.selectList(new LambdaQueryWrapper<MaterialIssueItem>()
+                        .in(MaterialIssueItem::getIssueId, issueIds))
+                .stream()
+                .map(item -> nz(item.getQuantity()).subtract(nz(item.getReturnedQuantity())))
+                .filter(value -> value.compareTo(BigDecimal.ZERO) > 0)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private BigDecimal unresolvedQuantity(Long workOrderId) {
+        List<FinishedInspection> inspections = inspectionsOf(workOrderId);
+        if (inspections.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        Map<Long, InspectionStat> stats = computeStats(
+                inspections, dispositionsOf(workOrderId), inspections);
+        return stats.values().stream()
+                .map(InspectionStat::unresolvedQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private void autoReturnMaterials(Long workOrderId, String reason) {
+        List<MaterialIssue> issues = issueMapper.selectList(
+                new LambdaQueryWrapper<MaterialIssue>()
+                        .eq(MaterialIssue::getWorkOrderId, workOrderId));
+        for (MaterialIssue issue : issues) {
+            if (SalesStatus.ISSUE_RETURNED.equals(issue.getStatus())) {
+                continue;
+            }
+            List<MaterialIssueItem> items = issueItemMapper.selectList(
+                    new LambdaQueryWrapper<MaterialIssueItem>()
+                            .eq(MaterialIssueItem::getIssueId, issue.getId()));
+            boolean changed = false;
+            for (MaterialIssueItem item : items) {
+                BigDecimal returned = nz(item.getReturnedQuantity());
+                BigDecimal returnable = nz(item.getQuantity()).subtract(returned);
+                if (returnable.compareTo(BigDecimal.ZERO) <= 0) {
+                    continue;
+                }
+                item.setReturnedQuantity(nz(item.getQuantity()));
+                issueItemMapper.updateById(item);
+                inventoryService.returnMaterial(item.getMaterialBatchId(), returnable,
+                        issue.getIssueNo(), reason);
+                changed = true;
+            }
+            if (changed) {
+                issue.setStatus(SalesStatus.ISSUE_RETURNED);
+                issueMapper.updateById(issue);
+            }
+        }
     }
 
     @Override
@@ -374,7 +535,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         issue.setWorkOrderId(workOrderId);
         issue.setIssueDate(dto.getIssueDate());
         issue.setIssuer(dto.getIssuer() == null ? "" : dto.getIssuer());
-        issue.setStatus("ISSUED");
+        issue.setStatus(SalesStatus.ISSUE_ISSUED);
         issue.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
         issue.setCreatedBy(currentUserProvider.getUserId());
         issueMapper.insert(issue);
@@ -383,6 +544,10 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             MaterialBatch batch = materialBatchMapper.selectById(itemDto.getMaterialBatchId());
             if (batch == null) {
                 throw new BusinessException("原材料批次不存在");
+            }
+            if (!ProcurementStatus.STOCKED.equals(batch.getInspectionStatus())
+                    && !ProcurementStatus.DEPLETED.equals(batch.getInspectionStatus())) {
+                throw new BusinessException("只有已入库的合格批次可以领料");
             }
 
             MaterialIssueItem item = new MaterialIssueItem();
@@ -411,7 +576,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         if (issue == null) {
             throw new BusinessException("领料单不存在");
         }
-        if ("RETURNED".equals(issue.getStatus())) {
+        if (SalesStatus.ISSUE_RETURNED.equals(issue.getStatus())) {
             throw new BusinessException("该领料单已全部退料");
         }
         WorkOrder order = requireOrder(issue.getWorkOrderId());
@@ -451,7 +616,8 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         boolean allReturned = updated.stream().allMatch(item ->
                 item.getReturnedQuantity() != null
                         && item.getReturnedQuantity().compareTo(item.getQuantity()) >= 0);
-        issue.setStatus(allReturned ? "RETURNED" : "PARTIALLY_RETURNED");
+        issue.setStatus(allReturned
+                ? SalesStatus.ISSUE_RETURNED : SalesStatus.ISSUE_PARTIALLY_RETURNED);
         issueMapper.updateById(issue);
 
         return loadIssuesForOrder(issue.getWorkOrderId()).stream()
@@ -611,19 +777,56 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             throw new BusinessException("只有待质检或返工中的工单可以进行成品质检");
         }
 
+        String inspectionType = dto.getInspectionType() == null
+                ? ProductionStatus.INSPECTION_FIRST
+                : dto.getInspectionType().toUpperCase();
+        if (!ProductionStatus.INSPECTION_FIRST.equals(inspectionType)
+                && !ProductionStatus.INSPECTION_RECHECK.equals(inspectionType)) {
+            throw new BusinessException("质检类型不合法");
+        }
         BigDecimal total = dto.getQualifiedQuantity().add(dto.getUnqualifiedQuantity());
         if (total.compareTo(dto.getInspectedQuantity()) != 0) {
             throw new BusinessException("合格数量与不合格数量之和必须等于送检数量");
         }
-        List<FinishedInspection> existing = inspectionMapper.selectList(
-                new LambdaQueryWrapper<FinishedInspection>()
-                        .eq(FinishedInspection::getWorkOrderId, workOrderId));
-        BigDecimal inspectedAlready = existing.stream()
-                .map(FinishedInspection::getInspectedQuantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (inspectedAlready.add(dto.getInspectedQuantity())
-                .compareTo(order.getCompletedQuantity()) > 0) {
-            throw new BusinessException("送检数量不能超过工单已完成数量");
+
+        List<FinishedInspection> existing = inspectionsOf(workOrderId);
+        List<QualityDisposition> dispositions = dispositionsOf(workOrderId);
+        Long parentInspectionId = null;
+        BigDecimal recheckQuantity = BigDecimal.ZERO;
+        if (ProductionStatus.INSPECTION_FIRST.equals(inspectionType)) {
+            BigDecimal firstInspected = existing.stream()
+                    .filter(item -> ProductionStatus.INSPECTION_FIRST.equals(item.getInspectionType()))
+                    .map(item -> nz(item.getInspectedQuantity()))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (firstInspected.add(dto.getInspectedQuantity())
+                    .compareTo(order.getCompletedQuantity()) > 0) {
+                throw new BusinessException("送检数量不能超过工单未首检数量");
+            }
+        } else {
+            if (dto.getParentInspectionId() == null) {
+                throw new BusinessException("复检必须选择原质检记录");
+            }
+            FinishedInspection parent = existing.stream()
+                    .filter(item -> item.getId().equals(dto.getParentInspectionId()))
+                    .findFirst()
+                    .orElseThrow(() -> new BusinessException("原质检记录不属于该工单"));
+            BigDecimal recheck = dto.getRecheckQuantity();
+            if (recheck == null || recheck.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessException("请输入复检数量");
+            }
+            if (recheck.compareTo(dto.getInspectedQuantity()) != 0) {
+                throw new BusinessException("复检数量必须等于送检数量");
+            }
+            Map<Long, InspectionStat> stats = computeStats(existing, dispositions, existing);
+            BigDecimal unresolved = stats.getOrDefault(parent.getId(),
+                    new InspectionStat(BigDecimal.ZERO, BigDecimal.ZERO,
+                            BigDecimal.ZERO, BigDecimal.ZERO)).unresolvedQuantity();
+            if (recheck.compareTo(unresolved) > 0) {
+                throw new BusinessException("复检数量不能超过未结不合格数量 "
+                        + unresolved.stripTrailingZeros().toPlainString());
+            }
+            parentInspectionId = parent.getId();
+            recheckQuantity = recheck;
         }
 
         String result;
@@ -637,6 +840,9 @@ public class WorkOrderServiceImpl implements WorkOrderService {
 
         FinishedInspection inspection = new FinishedInspection();
         inspection.setInspectionNo(generateInspectionNo());
+        inspection.setInspectionType(inspectionType);
+        inspection.setParentInspectionId(parentInspectionId);
+        inspection.setRecheckQuantity(recheckQuantity);
         inspection.setWorkOrderId(workOrderId);
         inspection.setProductId(order.getProductId());
         inspection.setSkuId(order.getSkuId());
@@ -649,42 +855,15 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 ? LocalDateTime.now() : dto.getInspectionTime());
         inspection.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
         inspectionMapper.insert(inspection);
+        existing.add(inspection);
 
-        BigDecimal qualifiedTotal = existing.stream()
-                .map(FinishedInspection::getQualifiedQuantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .add(dto.getQualifiedQuantity());
-        BigDecimal inspectedTotal = inspectedAlready.add(dto.getInspectedQuantity());
-        BigDecimal unqualifiedTotal = existing.stream()
-                .map(FinishedInspection::getUnqualifiedQuantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .add(dto.getUnqualifiedQuantity());
-
-        String from = order.getStatus();
-        String nextStatus;
-        if (inspectedTotal.compareTo(order.getCompletedQuantity()) < 0) {
-            nextStatus = ProductionStatus.WO_PENDING_QC;
-        } else if (unqualifiedTotal.compareTo(BigDecimal.ZERO) == 0) {
-            nextStatus = ProductionStatus.WO_COMPLETED;
-        } else {
-            nextStatus = ProductionStatus.WO_REWORKING;
-        }
-
-        order.setQualifiedQuantity(qualifiedTotal);
-        order.setStatus(nextStatus);
-        if (ProductionStatus.WO_COMPLETED.equals(nextStatus)
-                && order.getActualEndTime() == null) {
-            order.setActualEndTime(LocalDateTime.now());
-        }
-        workOrderMapper.updateById(order);
-        workflowService.log("WORK_ORDER", order.getId(), from, nextStatus,
-                ProductionStatus.WO_COMPLETED.equals(nextStatus)
-                        ? "成品质检完成，全部合格" : "成品质检完成");
-        workflowService.syncPlanStatus(order.getPlanId());
-
+        Map<Long, InspectionStat> stats = recalculateWorkOrder(order, existing, dispositions,
+                ProductionStatus.INSPECTION_RECHECK.equals(inspectionType)
+                        ? "成品复检完成" : "成品质检完成");
         return toInspectionVO(inspection, order.getWorkOrderNo(),
                 productMapper.selectById(order.getProductId()),
-                skuMapper.selectById(order.getSkuId()));
+                skuMapper.selectById(order.getSkuId()),
+                stats.get(inspection.getId()));
     }
 
     @Override
@@ -702,15 +881,69 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 records.stream().map(FinishedInspection::getProductId).toList());
         Map<Long, ProductSku> skus = loadSkus(
                 records.stream().map(FinishedInspection::getSkuId).toList());
+        List<Long> inspectionIds = records.stream().map(FinishedInspection::getId).toList();
+        List<QualityDisposition> dispositions = inspectionIds.isEmpty()
+                ? List.of()
+                : dispositionMapper.selectList(new LambdaQueryWrapper<QualityDisposition>()
+                        .in(QualityDisposition::getInspectionId, inspectionIds));
+        List<FinishedInspection> children = inspectionIds.isEmpty()
+                ? List.of()
+                : inspectionMapper.selectList(new LambdaQueryWrapper<FinishedInspection>()
+                        .in(FinishedInspection::getParentInspectionId, inspectionIds));
+        Map<Long, InspectionStat> stats = computeStats(records, dispositions, children);
         List<FinishedInspectionVO> vos = records.stream()
                 .map(item -> toInspectionVO(item,
                         orders.get(item.getWorkOrderId()) == null
                                 ? null : orders.get(item.getWorkOrderId()).getWorkOrderNo(),
                         products.get(item.getProductId()),
-                        skus.get(item.getSkuId())))
+                        skus.get(item.getSkuId()),
+                        stats.get(item.getId())))
                 .toList();
         Page<FinishedInspectionVO> result = new Page<>(
                 inspectionPage.getCurrent(), inspectionPage.getSize(), inspectionPage.getTotal());
+        result.setRecords(vos);
+        return result;
+    }
+
+    @Override
+    public Page<QualityDispositionVO> listDispositions(Integer page, Integer size,
+                                                       String keyword, Long workOrderId,
+                                                       Long inspectionId) {
+        LambdaQueryWrapper<QualityDisposition> wrapper = new LambdaQueryWrapper<QualityDisposition>()
+                .eq(workOrderId != null, QualityDisposition::getWorkOrderId, workOrderId)
+                .eq(inspectionId != null, QualityDisposition::getInspectionId, inspectionId)
+                .and(StringUtils.hasText(keyword), q -> q
+                        .like(QualityDisposition::getReason, keyword)
+                        .or()
+                        .like(QualityDisposition::getHandler, keyword)
+                        .or()
+                        .like(QualityDisposition::getRemark, keyword))
+                .orderByDesc(QualityDisposition::getHandledAt)
+                .orderByDesc(QualityDisposition::getId);
+        Page<QualityDisposition> dispositionPage = dispositionMapper.selectPage(
+                new Page<>(page, size), wrapper);
+        List<QualityDisposition> records = dispositionPage.getRecords();
+        List<Long> inspectionIds = records.stream()
+                .map(QualityDisposition::getInspectionId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, FinishedInspection> inspections = inspectionIds.isEmpty()
+                ? Collections.emptyMap()
+                : inspectionMapper.selectBatchIds(inspectionIds).stream()
+                        .collect(Collectors.toMap(FinishedInspection::getId, item -> item));
+        Map<Long, WorkOrder> orders = loadOrders(
+                records.stream().map(QualityDisposition::getWorkOrderId).toList());
+        List<QualityDispositionVO> vos = records.stream().map(item -> {
+            FinishedInspection inspection = inspections.get(item.getInspectionId());
+            WorkOrder order = orders.get(item.getWorkOrderId());
+            return toDispositionVO(item,
+                    inspection == null ? null : inspection.getInspectionNo(),
+                    order == null ? null : order.getWorkOrderNo());
+        }).toList();
+        Page<QualityDispositionVO> result = new Page<>(
+                dispositionPage.getCurrent(), dispositionPage.getSize(),
+                dispositionPage.getTotal());
         result.setRecords(vos);
         return result;
     }
@@ -726,14 +959,23 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         if (!DISPOSITION_TYPES.contains(type)) {
             throw new BusinessException("处理类型不合法");
         }
-        BigDecimal disposed = dispositionMapper.selectList(
-                        new LambdaQueryWrapper<QualityDisposition>()
-                                .eq(QualityDisposition::getInspectionId, inspection.getId()))
-                .stream().map(QualityDisposition::getQuantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (disposed.add(dto.getQuantity())
-                .compareTo(inspection.getUnqualifiedQuantity()) > 0) {
+        WorkOrder order = workOrderMapper.selectForUpdate(inspection.getWorkOrderId());
+        if (order == null) {
+            throw new BusinessException("生产工单不存在");
+        }
+        List<FinishedInspection> inspections = inspectionsOf(order.getId());
+        List<QualityDisposition> dispositions = dispositionsOf(order.getId());
+        Map<Long, InspectionStat> stats = computeStats(inspections, dispositions, inspections);
+        InspectionStat stat = stats.getOrDefault(inspection.getId(),
+                new InspectionStat(BigDecimal.ZERO, BigDecimal.ZERO,
+                        BigDecimal.ZERO, BigDecimal.ZERO));
+        if (stat.disposedQuantity().add(dto.getQuantity())
+                .compareTo(nz(inspection.getUnqualifiedQuantity())) > 0) {
             throw new BusinessException("处理数量不能超过该次质检的不合格数量");
+        }
+        if (dto.getQuantity().compareTo(stat.unresolvedQuantity()) > 0) {
+            throw new BusinessException("处理数量不能超过未结不合格数量 "
+                    + stat.unresolvedQuantity().stripTrailingZeros().toPlainString());
         }
 
         QualityDisposition disposition = new QualityDisposition();
@@ -746,39 +988,10 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         disposition.setHandledAt(LocalDateTime.now());
         disposition.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
         dispositionMapper.insert(disposition);
+        dispositions.add(disposition);
 
-        WorkOrder order = requireOrder(inspection.getWorkOrderId());
-        BigDecimal disposedTotal = disposed.add(dto.getQuantity());
-        BigDecimal inspectedTotal = inspectionMapper.selectList(
-                        new LambdaQueryWrapper<FinishedInspection>()
-                                .eq(FinishedInspection::getWorkOrderId, order.getId()))
-                .stream().map(FinishedInspection::getInspectedQuantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        String from = order.getStatus();
-        String nextStatus;
-        if (ProductionStatus.DISPOSITION_REWORK.equals(type)) {
-            nextStatus = ProductionStatus.WO_REWORKING;
-        } else if (ProductionStatus.DISPOSITION_RECHECK.equals(type)) {
-            nextStatus = ProductionStatus.WO_PENDING_QC;
-        } else if (disposedTotal.compareTo(inspection.getUnqualifiedQuantity()) >= 0) {
-            nextStatus = inspectedTotal.compareTo(order.getCompletedQuantity()) >= 0
-                    ? ProductionStatus.WO_COMPLETED : ProductionStatus.WO_PENDING_QC;
-        } else {
-            nextStatus = ProductionStatus.WO_REWORKING;
-        }
-
-        order.setStatus(nextStatus);
-        if (ProductionStatus.WO_COMPLETED.equals(nextStatus)
-                && order.getActualEndTime() == null) {
-            order.setActualEndTime(LocalDateTime.now());
-        }
-        workOrderMapper.updateById(order);
-        workflowService.log("WORK_ORDER", order.getId(), from, nextStatus,
-                "不合格品处理：" + type);
-        workflowService.syncPlanStatus(order.getPlanId());
-
-        return toDispositionVO(disposition);
+        recalculateWorkOrder(order, inspections, dispositions, "不合格品处理：" + type);
+        return toDispositionVO(disposition, inspection.getInspectionNo(), order.getWorkOrderNo());
     }
 
     @Override
@@ -955,6 +1168,99 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 .build();
     }
 
+    private List<FinishedInspection> inspectionsOf(Long workOrderId) {
+        return inspectionMapper.selectList(new LambdaQueryWrapper<FinishedInspection>()
+                .eq(FinishedInspection::getWorkOrderId, workOrderId)
+                .orderByAsc(FinishedInspection::getId));
+    }
+
+    private List<QualityDisposition> dispositionsOf(Long workOrderId) {
+        return dispositionMapper.selectList(new LambdaQueryWrapper<QualityDisposition>()
+                .eq(QualityDisposition::getWorkOrderId, workOrderId)
+                .orderByAsc(QualityDisposition::getId));
+    }
+
+    private BigDecimal nz(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private Map<Long, InspectionStat> computeStats(List<FinishedInspection> inspections,
+                                                   List<QualityDisposition> dispositions,
+                                                   List<FinishedInspection> children) {
+        Map<Long, BigDecimal> disposed = new HashMap<>();
+        Map<Long, BigDecimal> scrapped = new HashMap<>();
+        for (QualityDisposition disposition : dispositions) {
+            if (disposition.getInspectionId() == null) {
+                continue;
+            }
+            disposed.merge(disposition.getInspectionId(),
+                    nz(disposition.getQuantity()), BigDecimal::add);
+            if (ProductionStatus.DISPOSITION_SCRAP.equals(disposition.getType())) {
+                scrapped.merge(disposition.getInspectionId(),
+                        nz(disposition.getQuantity()), BigDecimal::add);
+            }
+        }
+        Map<Long, BigDecimal> rechecked = new HashMap<>();
+        for (FinishedInspection child : children) {
+            if (ProductionStatus.INSPECTION_RECHECK.equals(child.getInspectionType())
+                    && child.getParentInspectionId() != null) {
+                rechecked.merge(child.getParentInspectionId(),
+                        nz(child.getRecheckQuantity()), BigDecimal::add);
+            }
+        }
+        Map<Long, InspectionStat> result = new HashMap<>();
+        for (FinishedInspection inspection : inspections) {
+            BigDecimal unresolved = nz(inspection.getUnqualifiedQuantity())
+                    .subtract(nz(scrapped.get(inspection.getId())))
+                    .subtract(nz(rechecked.get(inspection.getId())))
+                    .max(BigDecimal.ZERO);
+            result.put(inspection.getId(), new InspectionStat(
+                    nz(disposed.get(inspection.getId())),
+                    nz(scrapped.get(inspection.getId())),
+                    nz(rechecked.get(inspection.getId())),
+                    unresolved));
+        }
+        return result;
+    }
+
+    private Map<Long, InspectionStat> recalculateWorkOrder(WorkOrder order,
+                                                           List<FinishedInspection> inspections,
+                                                           List<QualityDisposition> dispositions,
+                                                           String logMessage) {
+        Map<Long, InspectionStat> stats = computeStats(inspections, dispositions, inspections);
+        BigDecimal qualified = inspections.stream()
+                .map(item -> nz(item.getQualifiedQuantity()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal firstInspected = inspections.stream()
+                .filter(item -> ProductionStatus.INSPECTION_FIRST.equals(item.getInspectionType()))
+                .map(item -> nz(item.getInspectedQuantity()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal unresolved = stats.values().stream()
+                .map(InspectionStat::unresolvedQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        String nextStatus;
+        if (firstInspected.compareTo(nz(order.getCompletedQuantity())) < 0) {
+            nextStatus = ProductionStatus.WO_PENDING_QC;
+        } else if (unresolved.compareTo(BigDecimal.ZERO) > 0) {
+            nextStatus = ProductionStatus.WO_REWORKING;
+        } else {
+            nextStatus = ProductionStatus.WO_COMPLETED;
+        }
+
+        String from = order.getStatus();
+        order.setQualifiedQuantity(qualified);
+        order.setStatus(nextStatus);
+        if (ProductionStatus.WO_COMPLETED.equals(nextStatus)
+                && order.getActualEndTime() == null) {
+            order.setActualEndTime(LocalDateTime.now());
+        }
+        workOrderMapper.updateById(order);
+        workflowService.log("WORK_ORDER", order.getId(), from, nextStatus, logMessage);
+        workflowService.syncPlanStatus(order.getPlanId());
+        return stats;
+    }
+
     private List<FinishedInspectionVO> loadInspectionsForOrder(Long workOrderId) {
         WorkOrder order = workOrderMapper.selectById(workOrderId);
         if (order == null) {
@@ -962,19 +1268,28 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         }
         Product product = productMapper.selectById(order.getProductId());
         ProductSku sku = skuMapper.selectById(order.getSkuId());
-        return inspectionMapper.selectList(new LambdaQueryWrapper<FinishedInspection>()
-                        .eq(FinishedInspection::getWorkOrderId, workOrderId)
-                        .orderByAsc(FinishedInspection::getId))
-                .stream()
-                .map(item -> toInspectionVO(item, order.getWorkOrderNo(), product, sku))
+        List<FinishedInspection> inspections = inspectionsOf(workOrderId);
+        List<QualityDisposition> dispositions = dispositionsOf(workOrderId);
+        Map<Long, InspectionStat> stats = computeStats(inspections, dispositions, inspections);
+        return inspections.stream()
+                .map(item -> toInspectionVO(item, order.getWorkOrderNo(), product, sku,
+                        stats.get(item.getId())))
                 .toList();
     }
 
     private FinishedInspectionVO toInspectionVO(FinishedInspection inspection, String workOrderNo,
-                                                Product product, ProductSku sku) {
+                                                Product product, ProductSku sku,
+                                                InspectionStat stat) {
         return FinishedInspectionVO.builder()
                 .id(inspection.getId())
                 .inspectionNo(inspection.getInspectionNo())
+                .inspectionType(inspection.getInspectionType())
+                .parentInspectionId(inspection.getParentInspectionId())
+                .recheckQuantity(inspection.getRecheckQuantity())
+                .disposedQuantity(stat == null ? BigDecimal.ZERO : stat.disposedQuantity())
+                .scrappedQuantity(stat == null ? BigDecimal.ZERO : stat.scrappedQuantity())
+                .recheckedQuantity(stat == null ? BigDecimal.ZERO : stat.recheckedQuantity())
+                .unresolvedQuantity(stat == null ? BigDecimal.ZERO : stat.unresolvedQuantity())
                 .workOrderId(inspection.getWorkOrderId())
                 .workOrderNo(workOrderNo)
                 .productId(inspection.getProductId())
@@ -992,11 +1307,14 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 .build();
     }
 
-    private QualityDispositionVO toDispositionVO(QualityDisposition disposition) {
+    private QualityDispositionVO toDispositionVO(QualityDisposition disposition,
+                                                 String inspectionNo, String workOrderNo) {
         return QualityDispositionVO.builder()
                 .id(disposition.getId())
                 .inspectionId(disposition.getInspectionId())
+                .inspectionNo(inspectionNo)
                 .workOrderId(disposition.getWorkOrderId())
+                .workOrderNo(workOrderNo)
                 .type(disposition.getType())
                 .quantity(disposition.getQuantity())
                 .reason(disposition.getReason())
@@ -1077,6 +1395,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 .plannedQuantity(order.getPlannedQuantity())
                 .completedQuantity(order.getCompletedQuantity())
                 .qualifiedQuantity(order.getQualifiedQuantity())
+                .terminatedQuantity(order.getTerminatedQuantity())
                 .manager(order.getManager())
                 .startDate(order.getStartDate())
                 .expectedEndDate(order.getExpectedEndDate())
@@ -1085,6 +1404,8 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 .actualStartTime(order.getActualStartTime())
                 .actualEndTime(order.getActualEndTime())
                 .cancelReason(order.getCancelReason())
+                .terminateReason(order.getTerminateReason())
+                .terminatedAt(order.getTerminatedAt())
                 .createdAt(order.getCreatedAt())
                 .build();
     }
@@ -1115,7 +1436,9 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             return Collections.emptyMap();
         }
         return inspectionMapper.selectList(new LambdaQueryWrapper<FinishedInspection>()
-                        .in(FinishedInspection::getWorkOrderId, orderIds))
+                        .in(FinishedInspection::getWorkOrderId, orderIds)
+                        .eq(FinishedInspection::getInspectionType,
+                                ProductionStatus.INSPECTION_FIRST))
                 .stream()
                 .collect(Collectors.groupingBy(FinishedInspection::getWorkOrderId,
                         Collectors.mapping(FinishedInspection::getInspectedQuantity,

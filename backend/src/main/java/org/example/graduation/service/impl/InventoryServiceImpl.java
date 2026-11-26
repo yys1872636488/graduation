@@ -389,9 +389,24 @@ public class InventoryServiceImpl implements InventoryService {
     @Transactional
     public void returnFinished(Long finishedBatchId, BigDecimal quantity,
                                String businessNo, String remark) {
+        returnFinishedInternal(finishedBatchId, quantity, businessNo, remark,
+                InventoryConstants.SALES_RETURN, "成品库存记录不存在，无法撤销发货");
+    }
+
+    @Override
+    @Transactional
+    public void returnFinishedAfterSales(Long finishedBatchId, BigDecimal quantity,
+                                         String businessNo, String remark) {
+        returnFinishedInternal(finishedBatchId, quantity, businessNo, remark,
+                InventoryConstants.SALES_RETURN_IN, "成品库存记录不存在，无法售后退货入库");
+    }
+
+    private void returnFinishedInternal(Long finishedBatchId, BigDecimal quantity,
+                                        String businessNo, String remark,
+                                        String businessType, String missingMessage) {
         Inventory inventory = inventoryMapper.selectFinishedByBatchForUpdate(finishedBatchId);
         if (inventory == null) {
-            throw new BusinessException("成品库存记录不存在，无法撤销发货");
+            throw new BusinessException(missingMessage);
         }
         BigDecimal before = inventory.getAvailableQuantity();
         BigDecimal after = before.add(quantity);
@@ -409,8 +424,31 @@ public class InventoryServiceImpl implements InventoryService {
 
         recordTransaction(inventory.getWarehouseId(), InventoryConstants.ITEM_FINISHED,
                 null, inventory.getSkuId(), finishedBatchId,
-                InventoryConstants.SALES_RETURN, InventoryConstants.DIRECTION_IN,
+                businessType, InventoryConstants.DIRECTION_IN,
                 quantity, before, after, businessNo, remark);
+    }
+
+    @Override
+    @Transactional
+    public void recordQuarantine(Long finishedBatchId, Long warehouseId, BigDecimal quantity,
+                                 String businessNo, String remark) {
+        FinishedBatch batch = finishedBatchMapper.selectById(finishedBatchId);
+        if (batch == null) {
+            throw new BusinessException("成品批次不存在");
+        }
+        Inventory inventory = inventoryMapper.selectFinishedByBatchForUpdate(finishedBatchId);
+        Long resolvedWarehouseId = warehouseId != null
+                ? warehouseId
+                : (inventory != null ? inventory.getWarehouseId() : batch.getWarehouseId());
+        if (resolvedWarehouseId == null) {
+            throw new BusinessException("请选择退回仓库");
+        }
+        // 隔离/维修/报废只记录审计流水，不恢复可用库存
+        BigDecimal before = inventory == null ? BigDecimal.ZERO : inventory.getAvailableQuantity();
+        recordTransaction(resolvedWarehouseId, InventoryConstants.ITEM_FINISHED,
+                null, batch.getSkuId(), finishedBatchId,
+                InventoryConstants.QUARANTINE, InventoryConstants.DIRECTION_IN,
+                quantity, before, before, businessNo, remark);
     }
 
     @Override

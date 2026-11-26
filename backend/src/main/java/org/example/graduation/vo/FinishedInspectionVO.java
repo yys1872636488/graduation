@@ -16,6 +16,13 @@ public class FinishedInspectionVO {
 
     private Long id;
     private String inspectionNo;
+    private String inspectionType;
+    private Long parentInspectionId;
+    private BigDecimal recheckQuantity;
+    private BigDecimal disposedQuantity;
+    private BigDecimal scrappedQuantity;
+    private BigDecimal recheckedQuantity;
+    private BigDecimal unresolvedQuantity;
     private Long workOrderId;
     private String workOrderNo;
     private Long productId;

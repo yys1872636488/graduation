@@ -4,6 +4,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
 @Data
 public class InspectionReviewDTO {
 
@@ -20,6 +23,16 @@ public class InspectionReviewDTO {
 
     @Size(max = 50, message = "处理方式不能超过50个字符")
     private String disposition;
+
+    private BigDecimal dispositionQuantity;
+
+    private LocalDate dispositionDate;
+
+    @Size(max = 500, message = "处置原因不能超过500个字符")
+    private String dispositionReason;
+
+    @Size(max = 50, message = "审批人不能超过50个字符")
+    private String approver;
 
     @Size(max = 500, message = "备注不能超过500个字符")
     private String remark;

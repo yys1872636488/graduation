@@ -21,6 +21,7 @@ public class WorkOrder {
     private BigDecimal plannedQuantity;
     private BigDecimal completedQuantity;
     private BigDecimal qualifiedQuantity;
+    private BigDecimal terminatedQuantity;
     private String manager;
     private LocalDate startDate;
     private LocalDate expectedEndDate;
@@ -30,6 +31,8 @@ public class WorkOrder {
     private LocalDateTime actualStartTime;
     private LocalDateTime actualEndTime;
     private String cancelReason;
+    private String terminateReason;
+    private LocalDateTime terminatedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

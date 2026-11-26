@@ -18,6 +18,7 @@ import org.example.graduation.mapper.MaterialMapper;
 import org.example.graduation.mapper.PurchaseOrderItemMapper;
 import org.example.graduation.mapper.PurchaseOrderMapper;
 import org.example.graduation.mapper.SupplierMapper;
+import org.example.graduation.mapper.SysSequenceMapper;
 import org.example.graduation.security.CurrentUserProvider;
 import org.example.graduation.service.ArrivalService;
 import org.example.graduation.vo.ArrivalVO;
@@ -44,6 +45,7 @@ public class ArrivalServiceImpl implements ArrivalService {
     private final PurchaseOrderItemMapper itemMapper;
     private final SupplierMapper supplierMapper;
     private final MaterialMapper materialMapper;
+    private final SysSequenceMapper sysSequenceMapper;
     private final CurrentUserProvider currentUserProvider;
 
     @Override
@@ -281,16 +283,28 @@ public class ArrivalServiceImpl implements ArrivalService {
     }
 
     private String generateArrivalNo() {
-        String prefix = "ARR-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = arrivalMapper.selectCount(new LambdaQueryWrapper<ArrivalRecord>()
-                .likeRight(ArrivalRecord::getArrivalNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "ARR-" + todayDateKey() + "-" + nextSequence("ARRIVAL");
     }
 
     private String generateBatchNo() {
-        String prefix = "MB-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = batchMapper.selectCount(new LambdaQueryWrapper<MaterialBatch>()
-                .likeRight(MaterialBatch::getBatchNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "MB-" + todayDateKey() + "-" + nextSequence("BATCH");
+    }
+
+    private String todayDateKey() {
+        return LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+    }
+
+    /**
+     * 使用 sys_sequence 原子取号。调用方必须处于事务中，保证递增和读取 LAST_INSERT_ID
+     * 使用同一个数据库连接。
+     */
+    private String nextSequence(String seqKey) {
+        String dateKey = todayDateKey();
+        sysSequenceMapper.increment(seqKey, dateKey);
+        Long value = sysSequenceMapper.lastInsertId();
+        if (value == null || value < 1) {
+            throw new BusinessException("生成业务单号失败");
+        }
+        return String.format("%03d", value);
     }
 }

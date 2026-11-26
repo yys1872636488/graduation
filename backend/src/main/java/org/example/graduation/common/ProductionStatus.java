@@ -21,7 +21,12 @@ public final class ProductionStatus {
     public static final String WO_PENDING_QC = "PENDING_QC";
     public static final String WO_REWORKING = "REWORKING";
     public static final String WO_COMPLETED = "COMPLETED";
+    public static final String WO_TERMINATED = "TERMINATED";
     public static final String WO_CANCELLED = "CANCELLED";
+
+    // 成品质检类型
+    public static final String INSPECTION_FIRST = "FIRST";
+    public static final String INSPECTION_RECHECK = "RECHECK";
 
     // 成品质检结果
     public static final String RESULT_QUALIFIED = "QUALIFIED";

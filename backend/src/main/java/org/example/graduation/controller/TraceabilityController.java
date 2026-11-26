@@ -24,4 +24,22 @@ public class TraceabilityController {
     public Result<?> finishedBatch(@PathVariable String batchNo) {
         return Result.success(traceabilityService.traceFinishedBatch(batchNo));
     }
+
+    @GetMapping("/orders/{orderNo}")
+    @PreAuthorize("hasAuthority('traceability:read')")
+    public Result<?> salesOrder(@PathVariable String orderNo) {
+        return Result.success(traceabilityService.traceSalesOrder(orderNo));
+    }
+
+    @GetMapping("/shipments/{shipmentNo}")
+    @PreAuthorize("hasAuthority('traceability:read')")
+    public Result<?> shipment(@PathVariable String shipmentNo) {
+        return Result.success(traceabilityService.traceShipment(shipmentNo));
+    }
+
+    @GetMapping("/after-sales/{recordNo}")
+    @PreAuthorize("hasAuthority('traceability:read')")
+    public Result<?> afterSales(@PathVariable String recordNo) {
+        return Result.success(traceabilityService.traceAfterSales(recordNo));
+    }
 }

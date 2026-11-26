@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -19,6 +20,9 @@ public class AfterSalesRecord {
     private Long salesOrderId;
     private Long shipmentId;
     private Long finishedBatchId;
+    private BigDecimal returnQuantity;
+    private Long warehouseId;
+    private BigDecimal acceptedQuantity;
     private String type;
     private String description;
     private LocalDate applyDate;
@@ -27,6 +31,7 @@ public class AfterSalesRecord {
     private String conclusion;
     private String acceptanceResult;
     private String handler;
+    private Long createdBy;
     private String remark;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

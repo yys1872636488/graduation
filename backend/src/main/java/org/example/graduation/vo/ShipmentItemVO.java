@@ -19,5 +19,7 @@ public class ShipmentItemVO {
     private Long skuId;
     private String skuCode;
     private BigDecimal quantity;
+    private BigDecimal returnedQuantity;
+    private BigDecimal returnableQuantity;
     private String remark;
 }

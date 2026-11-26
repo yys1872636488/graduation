@@ -26,6 +26,7 @@ public class VisionDetectionResultVO {
     private Integer detectionCount;
     private List<Map<String, Object>> detections;
     private String annotatedImagePath;
+    private String annotatedImageUrl;
     private Integer inferenceTimeMs;
     private String errorMessage;
     private LocalDateTime createdAt;

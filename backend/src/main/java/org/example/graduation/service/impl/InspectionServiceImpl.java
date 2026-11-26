@@ -14,12 +14,14 @@ import org.example.graduation.entity.InspectionImage;
 import org.example.graduation.entity.InspectionRecord;
 import org.example.graduation.entity.Material;
 import org.example.graduation.entity.MaterialBatch;
+import org.example.graduation.entity.MaterialDisposition;
 import org.example.graduation.entity.Supplier;
 import org.example.graduation.entity.SysUser;
 import org.example.graduation.entity.VisionDetectionResult;
 import org.example.graduation.mapper.InspectionImageMapper;
 import org.example.graduation.mapper.InspectionRecordMapper;
 import org.example.graduation.mapper.MaterialBatchMapper;
+import org.example.graduation.mapper.MaterialDispositionMapper;
 import org.example.graduation.mapper.MaterialMapper;
 import org.example.graduation.mapper.SupplierMapper;
 import org.example.graduation.mapper.SysUserMapper;
@@ -46,10 +48,12 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.math.BigDecimal;
 import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -74,11 +78,17 @@ public class InspectionServiceImpl implements InspectionService {
             ProcurementStatus.QUALIFIED,
             ProcurementStatus.UNQUALIFIED,
             ProcurementStatus.ON_HOLD);
+    private static final Set<String> DISPOSITIONS = Set.of(
+            ProcurementStatus.DISPOSITION_RETURNED,
+            ProcurementStatus.DISPOSITION_ISOLATED,
+            ProcurementStatus.DISPOSITION_SCRAPPED,
+            ProcurementStatus.DISPOSITION_CONCESSION_ACCEPTED);
 
     private final InspectionImageMapper imageMapper;
     private final VisionDetectionResultMapper detectionMapper;
     private final InspectionRecordMapper recordMapper;
     private final MaterialBatchMapper batchMapper;
+    private final MaterialDispositionMapper dispositionMapper;
     private final MaterialMapper materialMapper;
     private final SupplierMapper supplierMapper;
     private final SysUserMapper sysUserMapper;
@@ -202,6 +212,7 @@ public class InspectionServiceImpl implements InspectionService {
             throw new BusinessException("图片不属于该原材料批次");
         }
 
+        String previousStatus = batch.getInspectionStatus();
         batch.setInspectionStatus(ProcurementStatus.INSPECTING);
         batchMapper.updateById(batch);
 
@@ -223,6 +234,7 @@ public class InspectionServiceImpl implements InspectionService {
                 result.setErrorMessage("视觉服务返回为空");
                 result.setDetectionsJson("[]");
                 result.setDetectionCount(0);
+                restoreBatchStatus(batch, previousStatus);
             } else {
                 String status = normalizeDetectionStatus(response);
                 result.setStatus(status);
@@ -230,7 +242,8 @@ public class InspectionServiceImpl implements InspectionService {
                 result.setModelVersion(text(response, "model_version"));
                 result.setImageWidth(intOrNull(response, "image_width", image.getImageWidth()));
                 result.setImageHeight(intOrNull(response, "image_height", image.getImageHeight()));
-                result.setAnnotatedImagePath(text(response, "annotated_image_path"));
+                result.setAnnotatedImagePath(saveAnnotatedImage(
+                        batchId, text(response, "annotated_image_base64")));
                 result.setInferenceTimeMs(intOrNull(response, "inference_time_ms", null));
 
                 JsonNode detections = response.get("detections");
@@ -251,6 +264,8 @@ public class InspectionServiceImpl implements InspectionService {
                         || ProcurementStatus.DETECT_MODEL_NOT_CONFIGURED.equals(status)) {
                     batch.setInspectionStatus(ProcurementStatus.PENDING_REVIEW);
                     batchMapper.updateById(batch);
+                } else {
+                    restoreBatchStatus(batch, previousStatus);
                 }
             }
         } catch (Exception e) {
@@ -260,6 +275,7 @@ public class InspectionServiceImpl implements InspectionService {
             result.setDetectionsJson("[]");
             result.setImageWidth(image.getImageWidth());
             result.setImageHeight(image.getImageHeight());
+            restoreBatchStatus(batch, previousStatus);
         }
 
         detectionMapper.insert(result);
@@ -313,10 +329,50 @@ public class InspectionServiceImpl implements InspectionService {
         if (!CONCLUSIONS.contains(conclusion)) {
             throw new BusinessException("质检结论不合法");
         }
-        if (ProcurementStatus.UNQUALIFIED.equals(conclusion)
-                && !StringUtils.hasText(dto.getDisposition())) {
-            throw new BusinessException("不合格批次必须选择处理方式");
+
+        String disposition = "";
+        BigDecimal dispositionQuantity = BigDecimal.ZERO;
+        LocalDate dispositionDate = null;
+        String dispositionReason = "";
+        String approver = "";
+        if (ProcurementStatus.UNQUALIFIED.equals(conclusion)) {
+            disposition = dto.getDisposition() == null
+                    ? "" : dto.getDisposition().toUpperCase(java.util.Locale.ROOT);
+            if (!DISPOSITIONS.contains(disposition)) {
+                throw new BusinessException("不合格批次的处理方式不合法");
+            }
+            if (!StringUtils.hasText(dto.getDispositionReason())) {
+                throw new BusinessException("请填写处置原因");
+            }
+            dispositionDate = dto.getDispositionDate() == null
+                    ? LocalDate.now() : dto.getDispositionDate();
+            dispositionReason = dto.getDispositionReason().trim();
+            approver = dto.getApprover() == null ? "" : dto.getApprover().trim();
+            if (ProcurementStatus.DISPOSITION_CONCESSION_ACCEPTED.equals(disposition)
+                    && !StringUtils.hasText(approver)) {
+                throw new BusinessException("让步接收必须填写审批人");
+            }
+            if (ProcurementStatus.DISPOSITION_RETURNED.equals(disposition)
+                    || ProcurementStatus.DISPOSITION_SCRAPPED.equals(disposition)) {
+                BigDecimal quantity = dto.getDispositionQuantity();
+                if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new BusinessException("请填写退货或报废数量");
+                }
+                if (quantity.compareTo(batch.getQuantity()) > 0) {
+                    throw new BusinessException("处置数量不能超过批次数量");
+                }
+                dispositionQuantity = quantity;
+            } else {
+                dispositionQuantity = batch.getQuantity();
+            }
+        } else if (StringUtils.hasText(dto.getDisposition())
+                || dto.getDispositionQuantity() != null
+                || dto.getDispositionDate() != null
+                || StringUtils.hasText(dto.getDispositionReason())
+                || StringUtils.hasText(dto.getApprover())) {
+            throw new BusinessException("只有不合格批次可以登记处置");
         }
+
         if (dto.getImageId() != null) {
             InspectionImage image = imageMapper.selectById(dto.getImageId());
             if (image == null || !batchId.equals(image.getBatchId())) {
@@ -343,15 +399,50 @@ public class InspectionServiceImpl implements InspectionService {
         record.setReviewTime(LocalDateTime.now());
         record.setConclusion(conclusion);
         record.setOpinion(dto.getOpinion());
-        record.setDisposition(dto.getDisposition() == null ? "" : dto.getDisposition());
+        record.setDisposition(disposition);
         record.setRemark(dto.getRemark() == null ? "" : dto.getRemark());
         record.setCreatedAt(LocalDateTime.now());
         recordMapper.insert(record);
 
-        batch.setInspectionStatus(conclusion);
+        if (ProcurementStatus.UNQUALIFIED.equals(conclusion)) {
+            MaterialDisposition materialDisposition = new MaterialDisposition();
+            materialDisposition.setBatchId(batchId);
+            materialDisposition.setDisposition(disposition);
+            materialDisposition.setQuantity(dispositionQuantity);
+            materialDisposition.setDispositionDate(dispositionDate);
+            materialDisposition.setReason(dispositionReason);
+            materialDisposition.setApprover(approver);
+            materialDisposition.setCreatedBy(reviewerId);
+            materialDisposition.setCreatedAt(LocalDateTime.now());
+            dispositionMapper.insert(materialDisposition);
+
+            batch.setDisposition(disposition);
+            batch.setAvailableQuantity(BigDecimal.ZERO);
+            batch.setInspectionStatus(resolveBatchStatus(disposition));
+        } else {
+            batch.setDisposition("");
+            batch.setInspectionStatus(conclusion);
+        }
+        batch.setQualityStatus(conclusion);
         batchMapper.updateById(batch);
 
         return toRecordVO(record, loadReviewerNames(List.of(reviewerId)).get(reviewerId));
+    }
+
+    private String resolveBatchStatus(String disposition) {
+        if (ProcurementStatus.DISPOSITION_RETURNED.equals(disposition)) {
+            return ProcurementStatus.RETURNED;
+        }
+        if (ProcurementStatus.DISPOSITION_ISOLATED.equals(disposition)) {
+            return ProcurementStatus.ISOLATED;
+        }
+        if (ProcurementStatus.DISPOSITION_SCRAPPED.equals(disposition)) {
+            return ProcurementStatus.SCRAPPED;
+        }
+        if (ProcurementStatus.DISPOSITION_CONCESSION_ACCEPTED.equals(disposition)) {
+            return ProcurementStatus.QUALIFIED;
+        }
+        throw new BusinessException("不合格批次的处理方式不合法");
     }
 
     @Override
@@ -386,11 +477,17 @@ public class InspectionServiceImpl implements InspectionService {
                 .map(MaterialBatch::getSupplierId).toList());
         Map<Long, String> reviewers = loadReviewerNames(records.stream()
                 .map(InspectionRecord::getReviewerId).toList());
+        Map<Long, VisionDetectionResult> detections = loadDetections(records.stream()
+                .map(InspectionRecord::getDetectionId).toList());
+        Map<Long, InspectionImage> images = loadImages(records.stream()
+                .map(InspectionRecord::getImageId).toList());
 
         List<InspectionRecordQueryVO> vos = records.stream().map(record -> {
             MaterialBatch batch = batches.get(record.getBatchId());
             Material material = batch == null ? null : materials.get(batch.getMaterialId());
             Supplier supplier = batch == null ? null : suppliers.get(batch.getSupplierId());
+            VisionDetectionResult detection = detections.get(record.getDetectionId());
+            InspectionImage image = images.get(record.getImageId());
             return InspectionRecordQueryVO.builder()
                     .id(record.getId())
                     .batchId(record.getBatchId())
@@ -407,6 +504,11 @@ public class InspectionServiceImpl implements InspectionService {
                     .reviewTime(record.getReviewTime())
                     .imageId(record.getImageId())
                     .detectionId(record.getDetectionId())
+                    .imageUrl(image == null ? null : uploadUrl(image.getStoredPath()))
+                    .annotatedImageUrl(detection == null ? null
+                            : uploadUrl(detection.getAnnotatedImagePath()))
+                    .detectionStatus(detection == null ? null : detection.getStatus())
+                    .detectionCount(detection == null ? null : detection.getDetectionCount())
                     .build();
         }).toList();
 
@@ -466,6 +568,26 @@ public class InspectionServiceImpl implements InspectionService {
         }
     }
 
+    /**
+     * 检测失败时恢复批次原状态，避免批次卡在 INSPECTING。
+     */
+    private void restoreBatchStatus(MaterialBatch batch, String previousStatus) {
+        batch.setInspectionStatus(resolveRestoredStatus(previousStatus));
+        batchMapper.updateById(batch);
+    }
+
+    private String resolveRestoredStatus(String previousStatus) {
+        if (ProcurementStatus.PENDING_REVIEW.equals(previousStatus)
+                || ProcurementStatus.ON_HOLD.equals(previousStatus)) {
+            return previousStatus;
+        }
+        if (ProcurementStatus.PENDING_INSPECTION.equals(previousStatus)
+                || ProcurementStatus.INSPECTING.equals(previousStatus)) {
+            return ProcurementStatus.PENDING_INSPECTION;
+        }
+        return previousStatus;
+    }
+
     private String normalizeDetectionStatus(JsonNode response) {
         String status = text(response, "status");
         if ("model_not_configured".equalsIgnoreCase(status)) {
@@ -488,6 +610,57 @@ public class InspectionServiceImpl implements InspectionService {
             return fallback;
         }
         return value.isNumber() ? value.asInt() : fallback;
+    }
+
+    /**
+     * 将 Python 服务返回的标注图保存到本地上传目录，前端通过 /uploads/** 访问。
+     * 保存失败不影响检测结果本身，仅不展示标注图。
+     */
+    private String saveAnnotatedImage(Long batchId, String base64) {
+        if (!StringUtils.hasText(base64)) {
+            return "";
+        }
+        try {
+            byte[] bytes = Base64.getDecoder().decode(base64);
+            String relativePath = "inspection/annotated/" + batchId + "/"
+                    + UUID.randomUUID().toString().replace("-", "") + ".jpg";
+            Path baseDir = Paths.get(uploadPath).toAbsolutePath().normalize();
+            Path target = baseDir.resolve(relativePath).normalize();
+            if (!target.startsWith(baseDir)) {
+                return "";
+            }
+            Files.createDirectories(target.getParent());
+            Files.write(target, bytes);
+            return relativePath;
+        } catch (Exception e) {
+            log.warn("保存检测标注图失败: batchId={}", batchId, e);
+            return "";
+        }
+    }
+
+    private Map<Long, VisionDetectionResult> loadDetections(List<Long> ids) {
+        List<Long> distinct = ids.stream()
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return detectionMapper.selectBatchIds(distinct).stream()
+                .collect(Collectors.toMap(VisionDetectionResult::getId, detection -> detection));
+    }
+
+    private Map<Long, InspectionImage> loadImages(List<Long> ids) {
+        List<Long> distinct = ids.stream()
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return imageMapper.selectBatchIds(distinct).stream()
+                .collect(Collectors.toMap(InspectionImage::getId, image -> image));
+    }
+
+    private String uploadUrl(String relativePath) {
+        return StringUtils.hasText(relativePath)
+                ? "/uploads/" + relativePath.replace('\\', '/') : null;
     }
 
     private InspectionImageVO toImageVO(InspectionImage image) {
@@ -526,6 +699,8 @@ public class InspectionServiceImpl implements InspectionService {
                 .detectionCount(result.getDetectionCount())
                 .detections(detections)
                 .annotatedImagePath(result.getAnnotatedImagePath())
+                .annotatedImageUrl(StringUtils.hasText(result.getAnnotatedImagePath())
+                        ? "/uploads/" + result.getAnnotatedImagePath().replace('\\', '/') : null)
                 .inferenceTimeMs(result.getInferenceTimeMs())
                 .errorMessage(result.getErrorMessage())
                 .createdAt(result.getCreatedAt())

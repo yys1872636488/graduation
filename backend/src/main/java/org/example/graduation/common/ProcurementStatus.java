@@ -25,9 +25,18 @@ public final class ProcurementStatus {
     public static final String PENDING_REVIEW = "PENDING_REVIEW";
     public static final String QUALIFIED = "QUALIFIED";
     public static final String UNQUALIFIED = "UNQUALIFIED";
+    public static final String RETURNED = "RETURNED";
+    public static final String ISOLATED = "ISOLATED";
+    public static final String SCRAPPED = "SCRAPPED";
     public static final String ON_HOLD = "ON_HOLD";
     public static final String STOCKED = "STOCKED";
     public static final String DEPLETED = "DEPLETED";
+
+    // 来料不合格处置方式
+    public static final String DISPOSITION_RETURNED = "RETURNED";
+    public static final String DISPOSITION_ISOLATED = "ISOLATED";
+    public static final String DISPOSITION_SCRAPPED = "SCRAPPED";
+    public static final String DISPOSITION_CONCESSION_ACCEPTED = "CONCESSION_ACCEPTED";
 
     // 机器视觉检测结果状态
     public static final String DETECT_SUCCESS = "SUCCESS";

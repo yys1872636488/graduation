@@ -1,8 +1,11 @@
 package org.example.graduation.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+
+import java.util.List;
 
 @Data
 public class AfterSalesProcessDTO {
@@ -19,4 +22,7 @@ public class AfterSalesProcessDTO {
     private String handler;
 
     private String remark;
+
+    @Valid
+    private List<AfterSalesDispositionDTO> items;
 }

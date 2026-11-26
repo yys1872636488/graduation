@@ -25,6 +25,8 @@ public class MaterialBatch {
     private String unit;
     private LocalDate arrivalDate;
     private String inspectionStatus;
+    private String disposition;
+    private String qualityStatus;
     private BigDecimal availableQuantity;
     private Long createdBy;
     private LocalDateTime createdAt;

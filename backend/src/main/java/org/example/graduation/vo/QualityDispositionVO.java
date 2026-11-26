@@ -16,7 +16,9 @@ public class QualityDispositionVO {
 
     private Long id;
     private Long inspectionId;
+    private String inspectionNo;
     private Long workOrderId;
+    private String workOrderNo;
     private String type;
     private BigDecimal quantity;
     private String reason;

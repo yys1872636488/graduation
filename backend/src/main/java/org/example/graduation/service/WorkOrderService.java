@@ -8,6 +8,7 @@ import org.example.graduation.dto.MaterialReturnDTO;
 import org.example.graduation.dto.ProductionProgressDTO;
 import org.example.graduation.dto.QualityDispositionDTO;
 import org.example.graduation.dto.WorkOrderSaveDTO;
+import org.example.graduation.dto.WorkOrderTerminateDTO;
 import org.example.graduation.vo.FinishedBatchVO;
 import org.example.graduation.vo.FinishedInspectionVO;
 import org.example.graduation.vo.MaterialIssueVO;
@@ -32,6 +33,8 @@ public interface WorkOrderService {
 
     void cancel(Long id, String reason);
 
+    WorkOrderVO terminate(Long id, WorkOrderTerminateDTO dto);
+
     MaterialIssueVO createIssue(Long workOrderId, MaterialIssueCreateDTO dto);
 
     MaterialIssueVO returnIssue(Long issueId, MaterialReturnDTO dto);
@@ -45,6 +48,9 @@ public interface WorkOrderService {
     FinishedInspectionVO addInspection(Long workOrderId, FinishedInspectionDTO dto);
 
     Page<FinishedInspectionVO> listInspections(Integer page, Integer size, String keyword);
+
+    Page<QualityDispositionVO> listDispositions(Integer page, Integer size, String keyword,
+                                                Long workOrderId, Long inspectionId);
 
     QualityDispositionVO addDisposition(QualityDispositionDTO dto);
 

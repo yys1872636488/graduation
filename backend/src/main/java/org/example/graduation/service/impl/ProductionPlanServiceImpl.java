@@ -7,10 +7,14 @@ import org.example.graduation.common.BusinessException;
 import org.example.graduation.common.ProductionStatus;
 import org.example.graduation.dto.ProductionPlanAdjustDTO;
 import org.example.graduation.dto.ProductionPlanSaveDTO;
+import org.example.graduation.entity.MaterialIssue;
+import org.example.graduation.entity.MaterialIssueItem;
 import org.example.graduation.entity.Product;
 import org.example.graduation.entity.ProductSku;
 import org.example.graduation.entity.ProductionPlan;
 import org.example.graduation.entity.WorkOrder;
+import org.example.graduation.mapper.MaterialIssueItemMapper;
+import org.example.graduation.mapper.MaterialIssueMapper;
 import org.example.graduation.mapper.ProductMapper;
 import org.example.graduation.mapper.ProductSkuMapper;
 import org.example.graduation.mapper.ProductionPlanMapper;
@@ -42,6 +46,8 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
 
     private final ProductionPlanMapper planMapper;
     private final WorkOrderMapper workOrderMapper;
+    private final MaterialIssueMapper issueMapper;
+    private final MaterialIssueItemMapper issueItemMapper;
     private final ProductMapper productMapper;
     private final ProductSkuMapper skuMapper;
     private final CurrentUserProvider currentUserProvider;
@@ -164,6 +170,7 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
         plan.setRemark(dto.getRemark() == null ? plan.getRemark() : dto.getRemark());
         planMapper.updateById(plan);
         workflowService.event("PLAN", plan.getId(), plan.getStatus(), change.toString());
+        workflowService.syncPlanStatus(plan.getId());
         return toVO(plan, productMapper.selectById(plan.getProductId()),
                 skuMapper.selectById(plan.getSkuId()), orders.size(), consumed,
                 dto.getPlannedQuantity().subtract(consumed).max(BigDecimal.ZERO));
@@ -237,16 +244,25 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
         }
         ProductionPlan plan = requirePlan(id);
         if (!ProductionStatus.PLAN_DRAFT.equals(plan.getStatus())
-                && !ProductionStatus.PLAN_RELEASED.equals(plan.getStatus())) {
+                && !ProductionStatus.PLAN_RELEASED.equals(plan.getStatus())
+                && !ProductionStatus.PLAN_IN_PROGRESS.equals(plan.getStatus())) {
             throw new BusinessException("当前状态的计划不能取消");
         }
         List<WorkOrder> orders = workOrderMapper.selectList(
                 new LambdaQueryWrapper<WorkOrder>().eq(WorkOrder::getPlanId, id));
         boolean hasStarted = orders.stream().anyMatch(order ->
                 !ProductionStatus.WO_PENDING.equals(order.getStatus())
-                        && !ProductionStatus.WO_CANCELLED.equals(order.getStatus()));
+                        && !ProductionStatus.WO_CANCELLED.equals(order.getStatus())
+                        && !ProductionStatus.WO_TERMINATED.equals(order.getStatus()));
         if (hasStarted) {
             throw new BusinessException("计划下已有开工或完成的工单，不能取消");
+        }
+        for (WorkOrder order : orders) {
+            if (ProductionStatus.WO_PENDING.equals(order.getStatus())
+                    && netIssuedQuantity(order.getId()).compareTo(BigDecimal.ZERO) > 0) {
+                throw new BusinessException("工单 " + order.getWorkOrderNo()
+                        + " 存在净领料，请先退料后再取消计划");
+            }
         }
 
         for (WorkOrder order : orders) {
@@ -311,6 +327,28 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
             throw new BusinessException("生产计划不存在");
         }
         return plan;
+    }
+
+    private BigDecimal netIssuedQuantity(Long workOrderId) {
+        List<MaterialIssue> issues = issueMapper.selectList(
+                new LambdaQueryWrapper<MaterialIssue>()
+                        .eq(MaterialIssue::getWorkOrderId, workOrderId));
+        if (issues.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        List<Long> issueIds = issues.stream().map(MaterialIssue::getId).toList();
+        return issueItemMapper.selectList(new LambdaQueryWrapper<MaterialIssueItem>()
+                        .in(MaterialIssueItem::getIssueId, issueIds))
+                .stream()
+                .map(item -> {
+                    BigDecimal quantity = item.getQuantity() == null
+                            ? BigDecimal.ZERO : item.getQuantity();
+                    BigDecimal returned = item.getReturnedQuantity() == null
+                            ? BigDecimal.ZERO : item.getReturnedQuantity();
+                    return quantity.subtract(returned);
+                })
+                .filter(value -> value.compareTo(BigDecimal.ZERO) > 0)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private ProductionPlanVO toVO(ProductionPlan plan, Product product, ProductSku sku,

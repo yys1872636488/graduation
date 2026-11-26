@@ -28,4 +28,8 @@ public class InspectionRecordQueryVO {
     private LocalDateTime reviewTime;
     private Long imageId;
     private Long detectionId;
+    private String imageUrl;
+    private String annotatedImageUrl;
+    private String detectionStatus;
+    private Integer detectionCount;
 }

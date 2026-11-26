@@ -21,6 +21,8 @@ public interface SalesService {
 
     void cancelOrder(Long id);
 
+    SalesOrderVO completeOrder(Long id);
+
     ShipmentVO cancelShipment(Long id, String reason);
 
     ShipmentVO createShipment(Long orderId, ShipmentCreateDTO dto);

@@ -5,8 +5,10 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -22,6 +24,10 @@ public class AfterSalesVO {
     private String shipmentNo;
     private Long finishedBatchId;
     private String finishedBatchNo;
+    private BigDecimal returnQuantity;
+    private Long warehouseId;
+    private String warehouseName;
+    private BigDecimal acceptedQuantity;
     private String type;
     private String description;
     private LocalDate applyDate;
@@ -30,6 +36,8 @@ public class AfterSalesVO {
     private String conclusion;
     private String acceptanceResult;
     private String handler;
+    private Long createdBy;
     private String remark;
     private LocalDateTime createdAt;
+    private List<AfterSalesItemVO> items;
 }

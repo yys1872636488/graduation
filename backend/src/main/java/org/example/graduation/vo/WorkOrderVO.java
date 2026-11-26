@@ -27,10 +27,13 @@ public class WorkOrderVO {
     private BigDecimal plannedQuantity;
     private BigDecimal completedQuantity;
     private BigDecimal qualifiedQuantity;
+    private BigDecimal terminatedQuantity;
+    private BigDecimal netIssuedQuantity;
     private BigDecimal inspectedQuantity;
     private BigDecimal uninspectedQuantity;
     private BigDecimal batchedQuantity;
     private BigDecimal pendingBatchQuantity;
+    private BigDecimal unresolvedQuantity;
     private String currentProcess;
     private String manager;
     private LocalDate startDate;
@@ -40,6 +43,8 @@ public class WorkOrderVO {
     private LocalDateTime actualStartTime;
     private LocalDateTime actualEndTime;
     private String cancelReason;
+    private String terminateReason;
+    private LocalDateTime terminatedAt;
     private LocalDateTime createdAt;
     private Integer issueCount;
     private Integer inspectionCount;
@@ -47,5 +52,6 @@ public class WorkOrderVO {
     private List<MaterialIssueVO> issues;
     private List<ProductionProgressVO> progressRecords;
     private List<FinishedInspectionVO> inspections;
+    private List<QualityDispositionVO> dispositions;
     private List<FinishedBatchVO> batches;
 }

@@ -20,5 +20,7 @@ public final class InventoryConstants {
     public static final String FINISHED_INBOUND = "FINISHED_INBOUND";
     public static final String SALES_OUTBOUND = "SALES_OUTBOUND";
     public static final String SALES_RETURN = "SALES_RETURN";
+    public static final String SALES_RETURN_IN = "SALES_RETURN_IN";
+    public static final String QUARANTINE = "QUARANTINE";
     public static final String INVENTORY_ADJUST = "INVENTORY_ADJUST";
 }

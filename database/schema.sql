@@ -77,6 +77,14 @@ CREATE TABLE IF NOT EXISTS sys_role_permission (
     INDEX idx_rp_perm (permission_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='角色权限关联';
 
+-- 业务单号序列表
+CREATE TABLE IF NOT EXISTS sys_sequence (
+    seq_key VARCHAR(50) NOT NULL COMMENT '业务类型，如 ARRIVAL/BATCH/WORK_ORDER',
+    seq_date CHAR(8) NOT NULL COMMENT '日期 yyyyMMdd',
+    current_value BIGINT NOT NULL DEFAULT 0 COMMENT '当前序号',
+    PRIMARY KEY (seq_key, seq_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='业务单号序列';
+
 -- 操作日志表
 CREATE TABLE IF NOT EXISTS sys_operation_log (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -249,7 +257,11 @@ CREATE TABLE IF NOT EXISTS material_batch (
     unit VARCHAR(20) NOT NULL DEFAULT '' COMMENT '单位',
     arrival_date DATE NOT NULL COMMENT '到货日期',
     inspection_status VARCHAR(30) NOT NULL DEFAULT 'PENDING_INSPECTION'
-        COMMENT 'PENDING_INSPECTION/INSPECTING/PENDING_REVIEW/QUALIFIED/UNQUALIFIED/STOCKED/DEPLETED/ON_HOLD',
+        COMMENT 'PENDING_INSPECTION/INSPECTING/PENDING_REVIEW/QUALIFIED/UNQUALIFIED/RETURNED/ISOLATED/SCRAPPED/STOCKED/DEPLETED/ON_HOLD',
+    disposition VARCHAR(30) NOT NULL DEFAULT ''
+        COMMENT 'RETURNED/ISOLATED/SCRAPPED/CONCESSION_ACCEPTED，空表示未处置',
+    quality_status VARCHAR(30) NOT NULL DEFAULT ''
+        COMMENT 'QUALIFIED/UNQUALIFIED/ON_HOLD，独立于库存流转状态',
     available_quantity DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT '可用数量',
     created_by BIGINT DEFAULT NULL COMMENT '创建人ID',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -260,6 +272,21 @@ CREATE TABLE IF NOT EXISTS material_batch (
     INDEX idx_batch_status (inspection_status),
     INDEX idx_batch_order (purchase_order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='原材料批次';
+
+-- 来料不合格处置明细
+CREATE TABLE IF NOT EXISTS material_disposition (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    batch_id BIGINT NOT NULL COMMENT '原材料批次ID',
+    disposition VARCHAR(30) NOT NULL COMMENT 'RETURNED/ISOLATED/SCRAPPED/CONCESSION_ACCEPTED',
+    quantity DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT '处置数量',
+    disposition_date DATE NOT NULL COMMENT '处置日期',
+    reason VARCHAR(500) NOT NULL DEFAULT '' COMMENT '处置原因',
+    approver VARCHAR(50) DEFAULT '' COMMENT '让步接收审批人',
+    created_by BIGINT DEFAULT NULL COMMENT '登记人ID',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    UNIQUE KEY uk_md_batch (batch_id),
+    INDEX idx_md_disposition (disposition)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='来料不合格处置明细';
 
 -- =============================================
 -- 阶段 3：来料质检
@@ -351,15 +378,18 @@ CREATE TABLE IF NOT EXISTS work_order (
     planned_quantity DECIMAL(14,2) NOT NULL COMMENT '计划生产数量',
     completed_quantity DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT '已完成数量',
     qualified_quantity DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT '质检合格数量',
+    terminated_quantity DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT '终止时作废的剩余计划数量',
     manager VARCHAR(50) DEFAULT '' COMMENT '负责人',
     start_date DATE DEFAULT NULL COMMENT '开始日期',
     expected_end_date DATE DEFAULT NULL COMMENT '预计完成日期',
-    status VARCHAR(30) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/IN_PROGRESS/PENDING_QC/REWORKING/COMPLETED/CANCELLED',
+    status VARCHAR(30) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/IN_PROGRESS/PENDING_QC/REWORKING/COMPLETED/TERMINATED/CANCELLED',
     remark VARCHAR(500) DEFAULT '' COMMENT '备注',
     created_by BIGINT DEFAULT NULL COMMENT '创建人ID',
     actual_start_time DATETIME DEFAULT NULL COMMENT '实际开工时间',
     actual_end_time DATETIME DEFAULT NULL COMMENT '实际完工时间',
     cancel_reason VARCHAR(500) DEFAULT '' COMMENT '取消原因',
+    terminate_reason VARCHAR(500) DEFAULT '' COMMENT '终止原因',
+    terminated_at DATETIME DEFAULT NULL COMMENT '终止时间',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除',
@@ -430,6 +460,9 @@ CREATE TABLE IF NOT EXISTS production_progress (
 CREATE TABLE IF NOT EXISTS finished_inspection (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     inspection_no VARCHAR(50) NOT NULL UNIQUE COMMENT '成品质检单号',
+    inspection_type VARCHAR(20) NOT NULL DEFAULT 'FIRST' COMMENT 'FIRST=首次送检，RECHECK=复检',
+    parent_inspection_id BIGINT DEFAULT NULL COMMENT '复检关联的原质检记录ID',
+    recheck_quantity DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT '复检数量',
     work_order_id BIGINT NOT NULL COMMENT '工单ID',
     product_id BIGINT NOT NULL COMMENT '产品ID',
     sku_id BIGINT NOT NULL COMMENT 'SKU ID',
@@ -442,7 +475,8 @@ CREATE TABLE IF NOT EXISTS finished_inspection (
     remark VARCHAR(500) DEFAULT '' COMMENT '备注',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     INDEX idx_fi_no (inspection_no),
-    INDEX idx_fi_order (work_order_id)
+    INDEX idx_fi_order (work_order_id),
+    INDEX idx_fi_parent (parent_inspection_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='成品质检';
 
 CREATE TABLE IF NOT EXISTS quality_disposition (
@@ -519,7 +553,7 @@ CREATE TABLE IF NOT EXISTS inventory_transaction (
     material_id BIGINT DEFAULT NULL COMMENT '原材料ID',
     sku_id BIGINT DEFAULT NULL COMMENT 'SKU ID',
     batch_id BIGINT NOT NULL COMMENT '批次ID',
-    business_type VARCHAR(30) NOT NULL COMMENT 'MATERIAL_INBOUND/MATERIAL_ISSUE/FINISHED_INBOUND/SALES_OUTBOUND',
+    business_type VARCHAR(30) NOT NULL COMMENT 'MATERIAL_INBOUND/MATERIAL_ISSUE/MATERIAL_RETURN/FINISHED_INBOUND/SALES_OUTBOUND/SALES_RETURN/SALES_RETURN_IN/QUARANTINE/INVENTORY_ADJUST',
     direction VARCHAR(10) NOT NULL COMMENT 'IN/OUT',
     quantity DECIMAL(14,2) NOT NULL COMMENT '本次数量',
     before_quantity DECIMAL(14,2) NOT NULL COMMENT '变更前数量',
@@ -600,6 +634,9 @@ CREATE TABLE IF NOT EXISTS after_sales_record (
     sales_order_id BIGINT NOT NULL COMMENT '销售订单ID',
     shipment_id BIGINT DEFAULT NULL COMMENT '发货单ID',
     finished_batch_id BIGINT DEFAULT NULL COMMENT '成品批次ID',
+    return_quantity DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT '退货数量',
+    warehouse_id BIGINT DEFAULT NULL COMMENT '退回仓库ID',
+    accepted_quantity DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT '验收数量',
     type VARCHAR(20) NOT NULL COMMENT 'RETURN/EXCHANGE/REPAIR/CONSULT',
     description VARCHAR(1000) DEFAULT '' COMMENT '问题描述',
     apply_date DATE NOT NULL COMMENT '申请日期',
@@ -608,10 +645,28 @@ CREATE TABLE IF NOT EXISTS after_sales_record (
     conclusion VARCHAR(500) DEFAULT '' COMMENT '处理结论',
     acceptance_result VARCHAR(200) DEFAULT '' COMMENT '验收结果',
     handler VARCHAR(50) DEFAULT '' COMMENT '经办人',
+    created_by BIGINT DEFAULT NULL COMMENT '创建人ID',
     remark VARCHAR(500) DEFAULT '' COMMENT '备注',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     INDEX idx_as_no (record_no),
     INDEX idx_as_order (sales_order_id),
+    INDEX idx_as_shipment (shipment_id),
     INDEX idx_as_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='售后记录';
+
+-- 售后明细表
+CREATE TABLE IF NOT EXISTS after_sales_item (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    after_sales_id BIGINT NOT NULL COMMENT '售后记录ID',
+    shipment_item_id BIGINT NOT NULL COMMENT '发货明细ID',
+    finished_batch_id BIGINT NOT NULL COMMENT '成品批次ID',
+    quantity DECIMAL(14,2) NOT NULL COMMENT '退货数量',
+    disposition VARCHAR(30) DEFAULT '' COMMENT 'RESTOCK/REPAIR/QUARANTINE/SCRAP',
+    warehouse_id BIGINT DEFAULT NULL COMMENT '退回仓库ID',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    UNIQUE KEY uk_asi_record_batch (after_sales_id, finished_batch_id),
+    INDEX idx_asi_record (after_sales_id),
+    INDEX idx_asi_shipment_item (shipment_item_id),
+    INDEX idx_asi_batch (finished_batch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='售后明细';
