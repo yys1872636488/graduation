@@ -68,6 +68,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { listMaterialBatches } from '@/api/batch'
@@ -75,6 +76,7 @@ import { listFinishedBatches } from '@/api/production'
 import { listWarehouses } from '@/api/warehouse'
 import { materialInbound, finishedInbound } from '@/api/inventory'
 
+const route = useRoute()
 const userStore = useUserStore()
 const has = permission => userStore.hasPermission(permission)
 
@@ -107,6 +109,41 @@ function openInbound(type, row) {
   dialogVisible.value = true
 }
 
+async function openFromQuery() {
+  if (!route.query.batchId) return
+  const batchId = Number(route.query.batchId)
+  if (!Number.isFinite(batchId)) {
+    ElMessage.warning('批次参数无效')
+    return
+  }
+  const type = route.query.type
+  if (type === 'material' || type === 'finished') {
+    const list = type === 'material' ? materialBatches.value : finishedBatches.value
+    const row = list.find(item => item.id === batchId)
+    if (row) {
+      tab.value = type
+      openInbound(type === 'material' ? 'MATERIAL' : 'FINISHED', row)
+      return
+    }
+    ElMessage.warning('未找到待入库批次，可能已入库或状态已变化')
+    return
+  }
+  // 兼容仅传 batchId 的入口：先查原材料，再查成品
+  const material = materialBatches.value.find(row => row.id === batchId)
+  if (material) {
+    tab.value = 'material'
+    openInbound('MATERIAL', material)
+    return
+  }
+  const finished = finishedBatches.value.find(row => row.id === batchId)
+  if (finished) {
+    tab.value = 'finished'
+    openInbound('FINISHED', finished)
+    return
+  }
+  ElMessage.warning('未找到待入库批次，可能已入库或状态已变化')
+}
+
 async function confirmInbound() {
   if (!warehouseId.value) { ElMessage.warning('请选择仓库'); return }
   saving.value = true
@@ -120,5 +157,11 @@ async function confirmInbound() {
   } finally { saving.value = false }
 }
 
-onMounted(() => { loadWarehouses(); fetch() })
+onMounted(async () => {
+  if (route.query.tab === 'finished' || route.query.tab === 'material') {
+    tab.value = route.query.tab
+  }
+  await Promise.all([loadWarehouses(), fetch()])
+  await openFromQuery()
+})
 </script>

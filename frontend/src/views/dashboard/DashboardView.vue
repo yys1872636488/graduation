@@ -23,15 +23,31 @@
         <span class="stat-label">成品可用库存</span>
       </div>
     </div>
+    <el-alert v-if="statsError" class="dashboard-alert" type="error" :closable="false" show-icon
+              :title="statsError"/>
+
+    <div class="todo-section">
+      <h3>待办事项</h3>
+      <el-alert v-if="todoError" type="error" :closable="false" show-icon :title="todoError"/>
+      <div v-else-if="todoLoading" class="todo-loading">加载中…</div>
+      <div v-else-if="todos.length" class="todo-grid">
+        <div v-for="todo in todos" :key="todo.key" class="todo-card" @click="goTodo(todo)">
+          <span class="todo-count">{{ todo.count }}</span>
+          <span class="todo-title">{{ todo.title }}</span>
+        </div>
+      </div>
+      <p v-else class="todo-empty">当前角色暂无待办</p>
+    </div>
 
     <div class="quick-section">
       <h3>快捷入口</h3>
-      <div class="quick-grid">
+      <div v-if="quickLinks.length" class="quick-grid">
         <div class="quick-card" v-for="item in quickLinks" :key="item.path" @click="$router.push(item.path)">
           <el-icon :size="20"><component :is="item.icon" /></el-icon>
           <span>{{ item.label }}</span>
         </div>
       </div>
+      <p v-else class="todo-empty">当前角色暂无可用快捷入口</p>
     </div>
 
     <div class="info-section">
@@ -45,11 +61,17 @@
 
 <script setup>
 import { computed, ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { getOverview } from '@/api/statistics'
+import { getOverview, getDashboardTodos } from '@/api/statistics'
 
+const router = useRouter()
 const userStore = useUserStore()
 const stats = ref({})
+const statsError = ref('')
+const todos = ref([])
+const todoLoading = ref(false)
+const todoError = ref('')
 const finishedStock = computed(() => {
   const value = Number(stats.value.finishedStock ?? 0)
   return Number.isFinite(value) ? value.toFixed(0) : '—'
@@ -67,21 +89,46 @@ async function loadStats() {
   try {
     const r = await getOverview()
     stats.value = r.data || {}
+    statsError.value = ''
   } catch {
     stats.value = {}
+    statsError.value = '工作台统计加载失败，请稍后重试'
   }
 }
 
-onMounted(loadStats)
+async function loadTodos() {
+  todoLoading.value = true
+  try {
+    const r = await getDashboardTodos()
+    todos.value = r.data || []
+    todoError.value = ''
+  } catch {
+    todos.value = []
+    todoError.value = '待办事项加载失败，请稍后重试'
+  } finally {
+    todoLoading.value = false
+  }
+}
 
-const quickLinks = [
-  { path: '/basic/suppliers', label: '供应商管理', icon: 'OfficeBuilding' },
-  { path: '/basic/materials', label: '原材料管理', icon: 'Goods' },
-  { path: '/basic/products', label: '产品管理', icon: 'ShoppingBag' },
-  { path: '/procurement/orders', label: '采购订单', icon: 'Document' },
-  { path: '/inspection/detect', label: '布料检测', icon: 'Picture' },
-  { path: '/warehouse/inventory', label: '库存查询', icon: 'Box' },
+function goTodo(todo) {
+  router.push({ path: todo.path, query: todo.query || {} })
+}
+
+onMounted(() => {
+  loadStats()
+  loadTodos()
+})
+
+const allQuickLinks = [
+  { path: '/basic/suppliers', label: '供应商管理', icon: 'OfficeBuilding', permission: 'basic:supplier' },
+  { path: '/basic/materials', label: '原材料管理', icon: 'Goods', permission: 'basic:material' },
+  { path: '/basic/products', label: '产品管理', icon: 'ShoppingBag', permission: 'basic:product' },
+  { path: '/procurement/orders', label: '采购订单', icon: 'Document', permission: 'procurement:order' },
+  { path: '/inspection/detect', label: '布料检测', icon: 'Picture', permission: 'inspection:detect' },
+  { path: '/warehouse/inventory', label: '库存查询', icon: 'Box', permission: 'warehouse:inventory' },
 ]
+const quickLinks = computed(() =>
+  allQuickLinks.filter(item => userStore.hasPermission(item.permission)))
 </script>
 
 <style scoped>
@@ -135,6 +182,57 @@ const quickLinks = [
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
   letter-spacing: 0.02em;
+}
+
+.dashboard-alert {
+  margin-bottom: var(--spacing-lg);
+}
+
+/* 待办事项 */
+.todo-section {
+  margin-bottom: var(--spacing-lg);
+}
+.todo-section h3 {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  margin: 0 0 12px;
+  color: var(--color-text);
+}
+.todo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+}
+.todo-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.todo-card:hover {
+  background: var(--color-primary-light);
+  border-color: var(--color-primary);
+}
+.todo-count {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--color-primary);
+  letter-spacing: -0.02em;
+}
+.todo-title {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.todo-empty,
+.todo-loading {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }
 
 /* 快捷入口 */

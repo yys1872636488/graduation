@@ -43,9 +43,32 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="75" fixed="right">
+        <el-table-column label="质量状态" width="100" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.qualityStatus" :type="qualityMeta(row.qualityStatus).type" size="small">
+              {{ qualityMeta(row.qualityStatus).label }}
+            </el-tag>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="处置结果" width="110" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.disposition" :type="dispositionMeta(row.disposition).type" size="small">
+              {{ dispositionLabel(row.disposition) }}
+            </el-tag>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="330" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button v-if="has('traceability:read')" link type="primary" @click="goTrace(row)">追溯</el-button>
+            <el-button v-if="row.inspectionStatus === 'PENDING_INSPECTION' && has('inspection:detect')"
+                       link type="primary" @click="goDetect(row)">去检测</el-button>
+            <el-button v-if="row.inspectionStatus === 'PENDING_REVIEW' && has('inspection:review')"
+                       link type="warning" @click="goReview(row)">去复核</el-button>
+            <el-button v-if="row.inspectionStatus === 'QUALIFIED' && has('warehouse:inbound') && has('inventory:inbound-material')"
+                       link type="success" @click="goInbound(row)">去入库</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -75,10 +98,33 @@
               {{ statusMeta(detail.inspectionStatus).label }}
             </el-tag>
           </el-descriptions-item>
+          <el-descriptions-item label="质量状态">
+            <el-tag v-if="detail.qualityStatus" :type="qualityMeta(detail.qualityStatus).type" size="small">
+              {{ qualityMeta(detail.qualityStatus).label }}
+            </el-tag>
+            <span v-else>—</span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.disposition" label="处置结果">
+            <el-tag :type="dispositionMeta(detail.disposition).type" size="small">
+              {{ dispositionLabel(detail.disposition) }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.dispositionQuantity != null" label="处置数量">
+            {{ detail.dispositionQuantity }} {{ detail.unit }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.dispositionDate" label="处置日期">
+            {{ detail.dispositionDate }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.dispositionApprover" label="审批人">
+            {{ detail.dispositionApprover }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.dispositionReason" label="处置原因" :span="2">
+            {{ detail.dispositionReason }}
+          </el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ detail.createdAt }}</el-descriptions-item>
         </el-descriptions>
         <p v-if="detail.inspectionStatus === 'PENDING_INSPECTION'" class="hint">
-          该批次等待来料质检，检测与复核功能将在下一模块接入。
+          该批次等待来料质检，可返回列表点击“去检测”继续。
         </p>
       </div>
     </el-drawer>
@@ -87,8 +133,15 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { BATCH_INSPECTION_STATUS } from '@/utils/constants'
+import { useRoute, useRouter } from 'vue-router'
+import { BATCH_INSPECTION_STATUS, BATCH_QUALITY_STATUS, DISPOSITIONS } from '@/utils/constants'
 import { listMaterialBatches, getMaterialBatch } from '@/api/batch'
+import { useUserStore } from '@/stores/user'
+
+const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+const has = permission => userStore.hasPermission(permission)
 
 const loading = ref(false)
 const data = ref([])
@@ -100,6 +153,18 @@ const detail = ref(null)
 
 function statusMeta(status) {
   return BATCH_INSPECTION_STATUS[status] || { label: status || '未知', type: 'info' }
+}
+
+function qualityMeta(status) {
+  return BATCH_QUALITY_STATUS[status] || { label: status || '—', type: 'info' }
+}
+
+function dispositionMeta(value) {
+  return DISPOSITIONS.find(item => item.value === value) || { label: value || '—', type: 'info' }
+}
+
+function dispositionLabel(value) {
+  return dispositionMeta(value).label
 }
 
 async function fetch() {
@@ -136,7 +201,28 @@ async function openDetail(row) {
   detailVisible.value = true
 }
 
-onMounted(fetch)
+function goDetect(row) {
+  router.push({ path: '/inspection/detect', query: { batchId: row.id } })
+}
+function goReview(row) {
+  router.push({ path: '/inspection/review', query: { batchId: row.id } })
+}
+function goInbound(row) {
+  router.push({ path: '/warehouse/inbound', query: { batchId: row.id, type: 'material' } })
+}
+function goTrace(row) {
+  router.push({ path: '/traceability/forward', query: { batchNo: row.batchNo } })
+}
+
+onMounted(async () => {
+  if (route.query.inspectionStatus) {
+    query.inspectionStatus = String(route.query.inspectionStatus)
+  }
+  if (route.query.keyword) {
+    query.keyword = String(route.query.keyword)
+  }
+  await fetch()
+})
 </script>
 
 <style scoped>

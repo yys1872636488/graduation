@@ -96,6 +96,11 @@
                       title="检测失败"
                       :description="latestDetection.errorMessage || '请稍后重试'"/>
             <template v-else>
+              <div v-if="latestDetection.annotatedImageUrl" class="annotated-image">
+                <el-image :src="latestDetection.annotatedImageUrl" fit="contain"
+                          :preview-src-list="[latestDetection.annotatedImageUrl]" preview-teleported/>
+                <div class="muted">标注图：框为模型检测结果，含类别与置信度</div>
+              </div>
               <p v-if="latestDetection.detectionCount === 0" class="muted">
                 未检测到缺陷框。这不代表质检合格，请结合图片人工复核。
               </p>
@@ -307,7 +312,11 @@ onMounted(async () => {
   await loadBatches()
   if (route.query.batchId) {
     batchId.value = Number(route.query.batchId)
-    await loadDetail()
+    try {
+      await loadDetail()
+    } catch {
+      ElMessage.warning('未找到该批次，可能已完成质检或状态已变化')
+    }
   }
 })
 </script>
@@ -319,6 +328,8 @@ onMounted(async () => {
 .upload-actions { display: flex; gap: 8px; margin-top: 12px; }
 .muted { font-size: 12px; color: var(--color-text-secondary); }
 .result-head { display: flex; align-items: center; gap: 10px; }
+.annotated-image { margin: 8px 0 12px; }
+.annotated-image :deep(.el-image) { width: 100%; max-height: 280px; background: #f5f5f5; }
 .image-list { display: flex; flex-wrap: wrap; gap: 12px; }
 .image-item {
   width: 150px; padding: 4px; border: 1px solid var(--color-border);

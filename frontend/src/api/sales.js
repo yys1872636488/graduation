@@ -20,6 +20,10 @@ export function cancelSalesOrder(id) {
   return request.post(`/sales-orders/${id}/cancel`)
 }
 
+export function completeSalesOrder(id) {
+  return request.post(`/sales-orders/${id}/complete`)
+}
+
 export function createShipment(orderId, data) {
   return request.post(`/sales-orders/${orderId}/shipments`, data)
 }

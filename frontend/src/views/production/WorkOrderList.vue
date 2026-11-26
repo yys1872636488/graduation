@@ -22,6 +22,7 @@
       <el-tab-pane label="待质检" name="PENDING_QC"/>
       <el-tab-pane label="返工中" name="REWORKING"/>
       <el-tab-pane label="已完成" name="COMPLETED"/>
+      <el-tab-pane label="已终止" name="TERMINATED"/>
     </el-tabs>
 
     <div class="table-card">
@@ -113,6 +114,28 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="terminateVisible" title="终止工单" width="500px" :close-on-click-modal="false">
+      <p>确定终止工单「{{ terminateRow?.workOrderNo }}」？</p>
+      <el-form label-width="120px">
+        <el-form-item label="实际完成数量">
+          <el-input-number v-model="terminateForm.completedQuantity" :min="0"
+                           :max="Number(terminateRow?.plannedQuantity || 0)" :precision="0" style="width:180px"/>
+        </el-form-item>
+        <el-form-item label="净领料数量">
+          <span>{{ terminateDetail?.netIssuedQuantity ?? 0 }}</span>
+        </el-form-item>
+        <el-form-item label="终止原因">
+          <el-input v-model="terminateForm.reason" type="textarea" :rows="2" maxlength="500" show-word-limit
+                    placeholder="请填写终止原因（必填）"/>
+        </el-form-item>
+      </el-form>
+      <p class="muted">终止后剩余计划数量作废，未使用领料将自动退回库存。</p>
+      <template #footer>
+        <el-button @click="terminateVisible=false">取消</el-button>
+        <el-button type="danger" :loading="saving" @click="confirmTerminate">确认终止</el-button>
+      </template>
+    </el-dialog>
+
     <el-drawer v-model="detailVisible" title="生产工单详情" size="820px">
       <div v-if="detail">
         <el-descriptions :column="3" border>
@@ -125,6 +148,8 @@
           <el-descriptions-item label="计划数量">{{ detail.plannedQuantity }}</el-descriptions-item>
           <el-descriptions-item label="已完成">{{ detail.completedQuantity }}</el-descriptions-item>
           <el-descriptions-item label="合格数量">{{ detail.qualifiedQuantity }}</el-descriptions-item>
+          <el-descriptions-item label="终止作废">{{ detail.terminatedQuantity ?? 0 }}</el-descriptions-item>
+          <el-descriptions-item label="净领料">{{ detail.netIssuedQuantity ?? 0 }}</el-descriptions-item>
           <el-descriptions-item label="已检/待检">{{ detail.inspectedQuantity ?? 0 }} / {{ detail.uninspectedQuantity ?? 0 }}</el-descriptions-item>
           <el-descriptions-item label="领料状态">
             <el-tag :type="Number(detail.issueCount) > 0 ? 'success' : 'warning'" size="small">
@@ -135,7 +160,13 @@
           <el-descriptions-item label="预计完成">{{ detail.expectedEndDate || '—' }}</el-descriptions-item>
           <el-descriptions-item label="实际完成">{{ detail.actualEndTime || '—' }}</el-descriptions-item>
           <el-descriptions-item label="取消原因">{{ detail.cancelReason || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="终止原因">{{ detail.terminateReason || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="终止时间">{{ detail.terminatedAt || '—' }}</el-descriptions-item>
         </el-descriptions>
+        <div class="detail-actions">
+          <el-button v-if="firstBatchNo" @click="goBatchTrace">追溯成品批次</el-button>
+          <el-button v-if="firstMaterialBatchNo" @click="goMaterialTrace">追溯原材料</el-button>
+        </div>
 
         <el-tabs style="margin-top:16px">
           <el-tab-pane :label="`领料记录 (${detail.issues?.length || 0})`">
@@ -161,11 +192,32 @@
           <el-tab-pane :label="`成品质检 (${detail.inspections?.length || 0})`">
             <el-table :data="detail.inspections || []" size="small" border>
               <el-table-column prop="inspectionNo" label="质检单号" width="170"/>
+              <el-table-column label="类型" width="80">
+                <template #default="{row}">
+                  <el-tag :type="inspectionTypeMeta(row.inspectionType).type" size="small">
+                    {{ inspectionTypeMeta(row.inspectionType).label }}
+                  </el-tag>
+                </template>
+              </el-table-column>
               <el-table-column prop="inspectedQuantity" label="送检" width="80"/>
               <el-table-column prop="qualifiedQuantity" label="合格" width="80"/>
               <el-table-column prop="unqualifiedQuantity" label="不合格" width="80"/>
+              <el-table-column prop="recheckQuantity" label="复检数量" width="90"/>
+              <el-table-column prop="unresolvedQuantity" label="未结" width="80"/>
               <el-table-column label="结果" width="100"><template #default="{row}"><el-tag :type="resultMeta(row.result).type" size="small">{{ resultMeta(row.result).label }}</el-tag></template></el-table-column>
               <el-table-column prop="inspector" label="检验人" width="100"/>
+            </el-table>
+          </el-tab-pane>
+          <el-tab-pane :label="`不合格处置 (${detail.dispositions?.length || 0})`">
+            <el-table :data="detail.dispositions || []" size="small" border>
+              <el-table-column prop="inspectionNo" label="质检单号" width="170"/>
+              <el-table-column label="处理类型" width="90">
+                <template #default="{row}">{{ dispositionTypeLabel(row.type) }}</template>
+              </el-table-column>
+              <el-table-column prop="quantity" label="数量" width="90" align="right"/>
+              <el-table-column prop="reason" label="原因" min-width="160" show-overflow-tooltip/>
+              <el-table-column prop="handler" label="处理人" width="100"/>
+              <el-table-column prop="handledAt" label="处理时间" width="165"/>
             </el-table>
           </el-tab-pane>
           <el-tab-pane :label="`成品批次 (${detail.batches?.length || 0})`">
@@ -212,10 +264,11 @@ import { useUserStore } from '@/stores/user'
 import {
   WORK_ORDER_STATUS, FINISHED_INSPECTION_RESULT,
   FINISHED_BATCH_STATUS, PRODUCTION_PROCESSES,
+  QUALITY_DISPOSITION_TYPES, INSPECTION_TYPES,
 } from '@/utils/constants'
 import {
   listWorkOrders, getWorkOrder, createWorkOrder, updateWorkOrder, startWorkOrder,
-  cancelWorkOrder, getWorkOrderStatusLogs, listProductionPlans,
+  cancelWorkOrder, terminateWorkOrder, getWorkOrderStatusLogs, listProductionPlans,
 } from '@/api/production'
 import { listProducts } from '@/api/product'
 import { listSkus } from '@/api/sku'
@@ -233,6 +286,8 @@ const plans = ref([]), products = ref([]), skus = ref([])
 const formVisible = ref(false), formRef = ref(null), editId = ref(null)
 const detailVisible = ref(false), detail = ref(null), statusLogs = ref([])
 const cancelVisible = ref(false), cancelRow = ref(null), cancelReason = ref('')
+const terminateVisible = ref(false), terminateRow = ref(null), terminateDetail = ref(null)
+const terminateForm = reactive({ completedQuantity: 0, reason: '' })
 const form = reactive({ planId: null, productId: null, skuId: null, plannedQuantity: 100, manager: '', startDate: '', expectedEndDate: '', remark: '' })
 const rules = {
   productId: [{ required: true, message: '请选择产品', trigger: 'change' }],
@@ -240,11 +295,17 @@ const rules = {
   plannedQuantity: [{ required: true, message: '请输入计划数量', trigger: 'blur' }],
 }
 const filteredSkus = computed(() => skus.value.filter(s => !form.productId || s.productId === form.productId))
+const firstBatchNo = computed(() => detail.value?.batches?.[0]?.batchNo || '')
+const firstMaterialBatchNo = computed(() => (detail.value?.issues || [])
+  .flatMap(issue => issue.items || [])
+  .find(item => item.batchNo)?.batchNo || '')
 
 function statusMeta(status) { return WORK_ORDER_STATUS[status] || { label: status || '未知', type: 'info' } }
 function woLabel(status) { return WORK_ORDER_STATUS[status]?.label || status || '—' }
 function resultMeta(result) { return FINISHED_INSPECTION_RESULT[result] || { label: result || '—', type: 'info' } }
 function batchMeta(status) { return FINISHED_BATCH_STATUS[status] || { label: status || '未知', type: 'info' } }
+function inspectionTypeMeta(type) { return INSPECTION_TYPES[type] || INSPECTION_TYPES.FIRST }
+function dispositionTypeLabel(type) { return QUALITY_DISPOSITION_TYPES.find(item => item.value === type)?.label || type || '—' }
 function processLabel(value) {
   return PRODUCTION_PROCESSES.find(item => item.value === value)?.label || value || '—'
 }
@@ -374,8 +435,16 @@ function rowActions(row) {
   if (['PENDING_QC', 'REWORKING'].includes(row.status) && has('production:qc-write')) {
     actions.push({ key: 'qc', label: row.status === 'REWORKING' ? '去复检' : '去质检', type: 'primary' })
   }
+  if (['PENDING', 'IN_PROGRESS', 'REWORKING'].includes(row.status)
+      && Number(row.issueCount) > 0 && has('production:issue-material')) {
+    actions.push({ key: 'issue', label: '追加领料', type: 'warning' })
+  }
   if (row.status === 'PENDING' && has('production:order:cancel')) {
     actions.push({ key: 'cancel', label: '取消', type: 'danger' })
+  }
+  if (['IN_PROGRESS', 'PENDING_QC', 'REWORKING'].includes(row.status)
+      && has('production:order:cancel')) {
+    actions.push({ key: 'terminate', label: '终止', type: 'danger' })
   }
   return actions
 }
@@ -393,6 +462,7 @@ function runAction(key, row) {
     report: goProgress,
     qc: goQc,
     cancel: openCancel,
+    terminate: openTerminate,
   }
   handlers[key]?.(row)
 }
@@ -405,6 +475,16 @@ function goProgress(row) {
 }
 function goQc(row) {
   router.push({ path: '/production/qc', query: { workOrderId: row.id } })
+}
+function goBatchTrace() {
+  if (firstBatchNo.value) {
+    router.push({ path: '/traceability/reverse', query: { batchNo: firstBatchNo.value } })
+  }
+}
+function goMaterialTrace() {
+  if (firstMaterialBatchNo.value) {
+    router.push({ path: '/traceability/forward', query: { batchNo: firstMaterialBatchNo.value } })
+  }
 }
 function openCancel(row) {
   cancelRow.value = row
@@ -419,9 +499,40 @@ async function confirmCancel() {
   } finally { saving.value = false }
 }
 
+async function openTerminate(row) {
+  const r = await getWorkOrder(row.id)
+  terminateRow.value = row
+  terminateDetail.value = r.data
+  terminateForm.completedQuantity = Number(row.completedQuantity || 0)
+  terminateForm.reason = ''
+  terminateVisible.value = true
+}
+
+async function confirmTerminate() {
+  if (!terminateForm.reason?.trim()) {
+    ElMessage.warning('请填写终止原因'); return
+  }
+  saving.value = true
+  try {
+    await terminateWorkOrder(terminateRow.value.id, {
+      completedQuantity: terminateForm.completedQuantity,
+      reason: terminateForm.reason.trim(),
+    })
+    ElMessage.success('工单已终止，未使用领料已自动退回')
+    terminateVisible.value = false
+    fetch()
+  } finally { saving.value = false }
+}
+
 onMounted(async () => {
   if (route.query.planId) {
     query.planId = Number(route.query.planId)
+  }
+  if (route.query.status) {
+    query.status = String(route.query.status)
+  }
+  if (route.query.keyword) {
+    query.keyword = String(route.query.keyword)
   }
   await fetch()
 })
@@ -431,5 +542,6 @@ onMounted(async () => {
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--spacing-lg); }
 .page-header h2 { margin: 0; }
 .table-footer { display: flex; justify-content: flex-end; margin-top: var(--spacing-md); }
+.detail-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
 .expand-box { padding: 8px 24px; background: #fafbfc; }
 </style>

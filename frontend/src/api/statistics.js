@@ -4,6 +4,10 @@ export function getOverview() {
   return request.get('/statistics/overview')
 }
 
-export function getQuality() {
-  return request.get('/statistics/quality')
+export function getQuality(params) {
+  return request.get('/statistics/quality', { params })
+}
+
+export function getDashboardTodos() {
+  return request.get('/statistics/todos')
 }

@@ -34,13 +34,19 @@
         <el-table-column prop="createdAt" label="创建时间" width="155" align="center"/>
         <el-table-column label="状态" width="90" align="center">
           <template #default="{row}">
-            <el-tag :type="row.status === 'SHIPPED' ? 'success' : 'info'" size="small">
-              {{ row.status === 'SHIPPED' ? '已发货' : '已撤销' }}
+            <el-tag :type="shipmentStatusMeta(row.status).type" size="small">
+              {{ shipmentStatusMeta(row.status).label }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column label="操作" width="370" fixed="right">
           <template #default="{row}">
+            <el-button v-if="row.status === 'SHIPPED' && has('sales:aftersale') && has('after-sales:handle')"
+                       link type="primary" @click="goAfterSales(row)">去售后</el-button>
+            <el-button v-if="row.status === 'SHIPPED' && has('traceability:read')"
+                       link type="primary" @click="goShipmentTrace(row)">单据追溯</el-button>
+            <el-button v-if="row.status === 'SHIPPED' && has('traceability:reverse') && batchNoOf(row)"
+                       link type="primary" @click="goTrace(row)">去追溯</el-button>
             <el-button v-if="row.status === 'SHIPPED' && has('sales:ship')" link type="danger"
                        @click="cancelShipmentRow(row)">撤销</el-button>
           </template>
@@ -102,11 +108,15 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { SHIPMENT_STATUS } from '@/utils/constants'
 import { listShipments, createShipment, cancelShipment, listSalesOrders, getSalesOrder } from '@/api/sales'
 import { listFinishedBatches } from '@/api/production'
 
+const route = useRoute()
+const router = useRouter()
 const userStore = useUserStore()
 const has = permission => userStore.hasPermission(permission)
 const operatorName = () => userStore.userInfo?.realName || userStore.userInfo?.username || ''
@@ -127,6 +137,9 @@ const rules = {
 }
 
 function today() { const d = new Date(); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}` }
+function shipmentStatusMeta(status) {
+  return SHIPMENT_STATUS[status] || { label: status || '—', type: 'info' }
+}
 function batchOptions(skuId) { return availableBatches.value.filter(b => b.skuId === skuId) }
 
 async function fetch() {
@@ -160,7 +173,7 @@ async function cancelShipmentRow(row) {
   fetch()
 }
 
-async function openCreate() {
+async function openCreate(presetOrderId = null) {
   const [orderRes, batchRes] = await Promise.all([
     listSalesOrders({ page: 1, size: 1000 }),
     listFinishedBatches({ page: 1, size: 1000, status: 'AVAILABLE' }),
@@ -168,6 +181,16 @@ async function openCreate() {
   orders.value = (orderRes.data.records || []).filter(o => ['PENDING_SHIPMENT', 'PARTIAL_SHIPPED'].includes(o.status))
   availableBatches.value = batchRes.data.records || []
   form.orderId = null; form.shipmentDate = today(); form.logisticsNo = ''; form.operator = operatorName(); form.remark = ''; form.items = []
+  if (presetOrderId) {
+    const orderId = Number(presetOrderId)
+    const order = orders.value.find(o => o.id === orderId)
+    if (order) {
+      form.orderId = orderId
+      await onOrderChange(orderId)
+    } else {
+      ElMessage.warning('该销售订单当前不可发货或不存在')
+    }
+  }
   formVisible.value = true
 }
 function resetForm() { formRef.value?.clearValidate() }
@@ -202,7 +225,28 @@ async function save() {
     ElMessage.success('发货成功，库存已扣减'); formVisible.value = false; fetch()
   } finally { saving.value = false }
 }
-onMounted(fetch)
+function batchNoOf(row) {
+  return row?.items?.[0]?.batchNo || ''
+}
+function goAfterSales(row) {
+  router.push({ path: '/sales/aftersales', query: { shipmentId: row.id } })
+}
+function goTrace(row) {
+  router.push({ path: '/traceability/reverse', query: { batchNo: batchNoOf(row) } })
+}
+function goShipmentTrace(row) {
+  router.push({ path: '/traceability/detail', query: { type: 'shipment', no: row.shipmentNo } })
+}
+
+onMounted(async () => {
+  if (route.query.keyword) {
+    query.keyword = String(route.query.keyword)
+  }
+  await fetch()
+  if (route.query.orderId) {
+    await openCreate(route.query.orderId)
+  }
+})
 </script>
 
 <style scoped>

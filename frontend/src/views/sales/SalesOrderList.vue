@@ -13,6 +13,9 @@
             <el-option v-for="(meta, key) in SALES_ORDER_STATUS" :key="key" :label="meta.label" :value="key"/>
           </el-select>
         </el-form-item>
+        <el-form-item v-if="routeStatuses">
+          <el-tag closable @close="clearRouteStatuses">{{ routeStatusesLabel }}</el-tag>
+        </el-form-item>
         <el-form-item><el-button type="primary" @click="search">查询</el-button><el-button @click="resetQuery">重置</el-button></el-form-item>
       </el-form>
     </div>
@@ -26,11 +29,15 @@
         <el-table-column label="金额" width="110" align="right"><template #default="{row}">{{ money(row.totalAmount) }}</template></el-table-column>
         <el-table-column label="状态" width="100" align="center"><template #default="{row}"><el-tag :type="statusMeta(row.status).type" size="small">{{ statusMeta(row.status).label }}</el-tag></template></el-table-column>
         <el-table-column prop="createdAt" label="创建时间" width="165"/>
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="400" fixed="right">
           <template #default="{row}">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
+            <el-button v-if="has('traceability:read')" link type="primary" @click="goOrderTrace(row)">追溯</el-button>
+            <el-button v-if="['PENDING_SHIPMENT','PARTIAL_SHIPPED'].includes(row.status) && has('sales:shipment') && has('sales:ship')"
+                       link type="success" @click="goShipment(row)">去发货</el-button>
             <el-button v-if="row.status==='PENDING_SHIPMENT' && has('sales:edit')" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.status==='PENDING_SHIPMENT' && has('sales:edit')" link type="danger" @click="cancelOrder(row)">取消</el-button>
+            <el-button v-if="row.status==='SHIPPED' && has('sales:edit')" link type="success" @click="completeOrder(row)">确认完成</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -102,19 +109,27 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { SALES_ORDER_STATUS } from '@/utils/constants'
-import { listSalesOrders, getSalesOrder, createSalesOrder, updateSalesOrder, cancelSalesOrder } from '@/api/sales'
+import { listSalesOrders, getSalesOrder, createSalesOrder, updateSalesOrder, cancelSalesOrder, completeSalesOrder } from '@/api/sales'
 import { listSkus } from '@/api/sku'
 
+const route = useRoute()
+const router = useRouter()
 const userStore = useUserStore()
 const has = permission => userStore.hasPermission(permission)
 
 const loading = ref(false), saving = ref(false)
 const data = ref([]), total = ref(0)
 const query = reactive({ page: 1, size: 10, keyword: '', status: '' })
+const routeStatuses = ref('')
+const routeStatusesLabel = computed(() =>
+  routeStatuses.value
+    ? routeStatuses.value.split(',').map(s => SALES_ORDER_STATUS[s]?.label || s).join(' / ')
+    : '')
 const skus = ref([])
 const formVisible = ref(false), formRef = ref(null)
 const detailVisible = ref(false), detail = ref(null)
@@ -132,12 +147,13 @@ function today() { const d = new Date(); const p = n => String(n).padStart(2, '0
 async function fetch() {
   loading.value = true
   try {
-    const r = await listSalesOrders({ page: query.page, size: query.size, keyword: query.keyword || undefined, status: query.status || undefined })
+    const r = await listSalesOrders({ page: query.page, size: query.size, keyword: query.keyword || undefined, status: routeStatuses.value || query.status || undefined })
     data.value = r.data.records; total.value = r.data.total
   } finally { loading.value = false }
 }
-function search() { query.page = 1; fetch() }
-function resetQuery() { query.keyword = ''; query.status = ''; query.page = 1; fetch() }
+function search() { if (query.status) routeStatuses.value = ''; query.page = 1; fetch() }
+function resetQuery() { routeStatuses.value = ''; query.keyword = ''; query.status = ''; query.page = 1; fetch() }
+function clearRouteStatuses() { routeStatuses.value = ''; query.page = 1; fetch() }
 
 async function fetchSkus() {
   const r = await listSkus({ page: 1, size: 1000, status: 1 })
@@ -187,12 +203,30 @@ async function save() {
 async function openDetail(row) {
   const r = await getSalesOrder(row.id); detail.value = r.data; detailVisible.value = true
 }
+
+function goShipment(row) {
+  router.push({ path: '/sales/shipments', query: { orderId: row.id } })
+}
+function goOrderTrace(row) {
+  router.push({ path: '/traceability/detail', query: { type: 'order', no: row.orderNo } })
+}
 async function cancelOrder(row) {
   const ok = await ElMessageBox.confirm(`确定取消销售订单「${row.orderNo}」？`, '取消确认', { type: 'warning' }).catch(() => false)
   if (!ok) return
   await cancelSalesOrder(row.id); ElMessage.success('订单已取消'); fetch()
 }
-onMounted(fetch)
+async function completeOrder(row) {
+  const ok = await ElMessageBox.confirm(`确定将销售订单「${row.orderNo}」标记为已完成？`, '确认完成', { type: 'success' }).catch(() => false)
+  if (!ok) return
+  await completeSalesOrder(row.id); ElMessage.success('订单已完成'); fetch()
+}
+onMounted(async () => {
+  const status = route.query.status ? String(route.query.status) : ''
+  if (status.includes(',')) routeStatuses.value = status
+  else if (status) query.status = status
+  if (route.query.keyword) query.keyword = String(route.query.keyword)
+  await fetch()
+})
 </script>
 
 <style scoped>

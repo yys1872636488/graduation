@@ -52,6 +52,10 @@ export function cancelWorkOrder(id, data) {
   return request.post(`/work-orders/${id}/cancel`, data)
 }
 
+export function terminateWorkOrder(id, data) {
+  return request.post(`/work-orders/${id}/terminate`, data)
+}
+
 export function getWorkOrderStatusLogs(id) {
   return request.get(`/work-orders/${id}/status-logs`)
 }
@@ -86,6 +90,10 @@ export function listFinishedInspections(params) {
 
 export function addQualityDisposition(data) {
   return request.post('/quality-dispositions', data)
+}
+
+export function listQualityDispositions(params) {
+  return request.get('/quality-dispositions', { params })
 }
 
 export function createFinishedBatch(workOrderId, data) {

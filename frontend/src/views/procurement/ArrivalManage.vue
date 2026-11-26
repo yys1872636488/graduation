@@ -125,11 +125,14 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { listArrivals, registerArrival, cancelArrival } from '@/api/arrival'
 import { listPurchaseOrders, getPurchaseOrder } from '@/api/purchase'
 
+const route = useRoute()
+const router = useRouter()
 const userStore = useUserStore()
 const has = permission => userStore.hasPermission(permission)
 
@@ -226,11 +229,22 @@ async function cancelArrivalRow(row) {
   fetch()
 }
 
-async function openRegister() {
+async function openRegister(presetOrderId = null) {
   const r = await listPurchaseOrders({ page: 1, size: 1000 })
   orders.value = (r.data.records || []).filter(order =>
     ['SUBMITTED', 'PARTIAL_RECEIVED'].includes(order.status))
+  resetForm()
   form.arrivalDate = today()
+  if (presetOrderId) {
+    const orderId = Number(presetOrderId)
+    const order = orders.value.find(item => item.id === orderId)
+    if (order) {
+      form.orderId = orderId
+      await onOrderChange(orderId)
+    } else {
+      ElMessage.warning('该采购订单当前不可登记到货或不存在')
+    }
+  }
   formVisible.value = true
 }
 
@@ -278,9 +292,18 @@ async function save() {
       supplierBatchNo: form.supplierBatchNo,
       remark: form.remark,
     })
+    const batchId = r.data.batchId
     ElMessage.success(`到货登记成功，已生成批次 ${r.data.batchNo}`)
     formVisible.value = false
     fetch()
+    if (batchId && has('inspection:detect')) {
+      ElMessageBox.confirm(
+        `到货登记成功，已生成批次 ${r.data.batchNo}，是否前往布料检测？`,
+        '下一步',
+        { confirmButtonText: '去检测', cancelButtonText: '留在本页', type: 'success' },
+      ).then(() => router.push({ path: '/inspection/detect', query: { batchId } }))
+        .catch(() => {})
+    }
   } finally {
     saving.value = false
   }
@@ -291,7 +314,12 @@ function openDetail(row) {
   detailVisible.value = true
 }
 
-onMounted(fetch)
+onMounted(async () => {
+  await fetch()
+  if (route.query.orderId) {
+    await openRegister(route.query.orderId)
+  }
+})
 </script>
 
 <style scoped>

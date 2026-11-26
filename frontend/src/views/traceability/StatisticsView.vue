@@ -2,10 +2,48 @@
   <div class="page-container">
     <h2>统计分析</h2>
 
+    <div class="search-card">
+      <el-form inline>
+        <el-form-item label="复核日期">
+          <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
+                          start-placeholder="开始日期" end-placeholder="结束日期"
+                          style="width:260px" @change="loadQuality"/>
+        </el-form-item>
+        <el-form-item><el-button @click="resetRange">重置</el-button></el-form-item>
+      </el-form>
+    </div>
+
     <div class="stat-grid">
       <div class="stat-card" v-for="item in cards" :key="item.label">
         <span class="stat-value">{{ item.value }}</span>
         <span class="stat-label">{{ item.label }}</span>
+      </div>
+    </div>
+
+    <div class="stat-grid" style="margin-top:16px">
+      <div class="stat-card">
+        <span class="stat-value">{{ quality?.arrivalCount ?? 0 }}</span>
+        <span class="stat-label">到货单数</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ quality?.workOrderCompleted ?? 0 }}</span>
+        <span class="stat-label">已完成工单</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ quality?.workOrderReworking ?? 0 }}</span>
+        <span class="stat-label">返工中工单</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ quality?.workOrderTerminated ?? 0 }}</span>
+        <span class="stat-label">已终止工单</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ quality?.reworkQuantity ?? 0 }}</span>
+        <span class="stat-label">返工数量</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ quality?.scrapQuantity ?? 0 }}</span>
+        <span class="stat-label">报废数量</span>
       </div>
     </div>
 
@@ -18,7 +56,7 @@
         </div>
         <div class="quality-item">
           <span class="quality-value">{{ quality?.inspectionTotal ?? 0 }}</span>
-          <span class="stat-label">复核记录总数</span>
+          <span class="stat-label">已复核批次</span>
         </div>
         <div class="quality-item">
           <span class="quality-value">{{ quality?.qualifiedCount ?? 0 }}</span>
@@ -28,18 +66,42 @@
           <span class="quality-value">{{ quality?.unqualifiedCount ?? 0 }}</span>
           <span class="stat-label">不合格</span>
         </div>
+        <div class="quality-item">
+          <span class="quality-value">{{ quality?.onHoldCount ?? 0 }}</span>
+          <span class="stat-label">暂停使用</span>
+        </div>
       </div>
 
-      <el-table :data="batchStatusRows" size="small" border style="margin-top:16px">
-        <el-table-column prop="label" label="批次检验状态" min-width="220"/>
+      <h3 class="section-title" style="margin-top:20px">批次质量状态</h3>
+      <el-table :data="qualityStatusRows" size="small" border empty-text="暂无记录">
+        <el-table-column prop="label" label="质量状态" min-width="220"/>
         <el-table-column prop="count" label="批次数" min-width="140" align="right"/>
         <el-table-column label="占比" min-width="160" align="right">
-          <template #default="{ row }">{{ share(row.count) }}</template>
+          <template #default="{ row }">{{ share(row.count, qualityTotal) }}</template>
+        </el-table-column>
+      </el-table>
+
+      <h3 class="section-title" style="margin-top:20px">批次流转状态</h3>
+      <el-table :data="batchStatusRows" size="small" border empty-text="暂无记录">
+        <el-table-column prop="label" label="流转状态" min-width="220"/>
+        <el-table-column prop="count" label="批次数" min-width="140" align="right"/>
+        <el-table-column label="占比" min-width="160" align="right">
+          <template #default="{ row }">{{ share(row.count, batchTotal) }}</template>
+        </el-table-column>
+      </el-table>
+
+      <h3 class="section-title" style="margin-top:20px">缺陷类别分布</h3>
+      <el-table :data="defectClassRows" size="small" border empty-text="暂无记录">
+        <el-table-column prop="label" label="缺陷类别" min-width="220"/>
+        <el-table-column prop="count" label="检出框数" min-width="140" align="right"/>
+        <el-table-column label="占比" min-width="160" align="right">
+          <template #default="{ row }">{{ share(row.count, defectTotal) }}</template>
         </el-table-column>
       </el-table>
 
       <p class="hint">
-        合格率口径：人工复核结论为“合格”的记录数 ÷（合格 + 不合格）记录数；待复核和暂停使用不计入。
+        合格率口径：按批次取最新一次有效复核结论，“合格”批次 ÷（合格 + 不合格）批次；
+        暂停使用单独统计，不计入合格率。日期范围按复核时间筛选。
       </p>
     </div>
   </div>
@@ -48,10 +110,11 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { getOverview, getQuality } from '@/api/statistics'
-import { BATCH_INSPECTION_STATUS } from '@/utils/constants'
+import { BATCH_INSPECTION_STATUS, BATCH_QUALITY_STATUS } from '@/utils/constants'
 
 const overview = ref({})
 const quality = ref({})
+const dateRange = ref([])
 
 const cards = computed(() => [
   { label: '采购订单', value: overview.value.purchaseOrderCount ?? 0 },
@@ -73,19 +136,50 @@ const batchStatusRows = computed(() => {
   }))
 })
 
+const qualityStatusRows = computed(() => {
+  const counts = quality.value.qualityStatusCount || {}
+  return Object.entries(counts).map(([status, count]) => ({
+    status,
+    label: BATCH_QUALITY_STATUS[status]?.label || status,
+    count,
+  }))
+})
+
+const defectClassRows = computed(() => {
+  const counts = quality.value.defectClassCount || {}
+  return Object.entries(counts)
+    .map(([name, count]) => ({ label: name, count }))
+    .sort((a, b) => Number(b.count) - Number(a.count))
+})
+
 const batchTotal = computed(() =>
   batchStatusRows.value.reduce((sum, row) => sum + Number(row.count || 0), 0))
+const qualityTotal = computed(() =>
+  qualityStatusRows.value.reduce((sum, row) => sum + Number(row.count || 0), 0))
+const defectTotal = computed(() =>
+  defectClassRows.value.reduce((sum, row) => sum + Number(row.count || 0), 0))
 
-function share(count) {
-  const total = batchTotal.value
+function share(count, total) {
   if (!total) return '—'
   return `${(Number(count || 0) / total * 100).toFixed(1)}%`
 }
 
-onMounted(async () => {
-  const [o, q] = await Promise.all([getOverview(), getQuality()])
-  overview.value = o.data || {}
+async function loadQuality() {
+  const params = {}
+  if (dateRange.value?.[0]) params.startDate = dateRange.value[0]
+  if (dateRange.value?.[1]) params.endDate = dateRange.value[1]
+  const q = await getQuality(params)
   quality.value = q.data || {}
+}
+
+function resetRange() {
+  dateRange.value = []
+  loadQuality()
+}
+
+onMounted(async () => {
+  const [o] = await Promise.all([getOverview(), loadQuality()])
+  overview.value = o.data || {}
 })
 </script>
 

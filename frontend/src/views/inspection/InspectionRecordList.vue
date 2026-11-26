@@ -40,6 +40,13 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="检测图" width="100" align="center">
+          <template #default="{ row }">
+            <el-image v-if="row.annotatedImageUrl" :src="row.annotatedImageUrl" fit="cover"
+                      class="detect-thumb" :preview-src-list="[row.annotatedImageUrl]" preview-teleported/>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="处理方式" width="100" align="center">
           <template #default="{ row }">{{ dispositionLabel(row.disposition) }}</template>
         </el-table-column>
@@ -81,38 +88,43 @@
 
         <template v-if="inspection">
           <h4 class="section-title">检测图片</h4>
-          <div v-if="inspection.images.length" class="image-list">
-            <div v-for="image in inspection.images" :key="image.id" class="image-item">
+          <div v-if="recordImages.length" class="image-list">
+            <div v-for="image in recordImages" :key="image.id" class="image-item">
               <el-image :src="image.url" fit="cover" :preview-src-list="[image.url]" preview-teleported/>
               <div class="image-meta" :title="image.originalName">{{ image.originalName }}</div>
             </div>
           </div>
-          <p v-else class="muted">暂无检测图片</p>
+          <p v-else class="muted">该记录未关联检测图片</p>
 
           <h4 class="section-title">机器视觉结果</h4>
-          <template v-if="latestDetection">
+          <template v-if="machineDetection">
             <div class="result-head">
-              <el-tag :type="detectionMeta(latestDetection.status).type" size="small">
-                {{ detectionMeta(latestDetection.status).label }}
+              <el-tag :type="detectionMeta(machineDetection.status).type" size="small">
+                {{ detectionMeta(machineDetection.status).label }}
               </el-tag>
-              <span class="muted">{{ latestDetection.createdAt }}</span>
-              <span v-if="latestDetection.modelName" class="muted">
-                模型：{{ latestDetection.modelName }} {{ latestDetection.modelVersion || '' }}
+              <span class="muted">{{ machineDetection.createdAt }}</span>
+              <span v-if="machineDetection.modelName" class="muted">
+                模型：{{ machineDetection.modelName }} {{ machineDetection.modelVersion || '' }}
               </span>
             </div>
-            <el-alert v-if="latestDetection.status === 'MODEL_NOT_CONFIGURED'"
+            <el-alert v-if="machineDetection.status === 'MODEL_NOT_CONFIGURED'"
                       type="warning" :closable="false" show-icon
                       title="检测服务未配置模型权重"
                       description="该批次没有真实检测框，复核结论由人工给出。"/>
-            <el-alert v-else-if="latestDetection.status === 'SERVICE_UNAVAILABLE'"
+            <el-alert v-else-if="machineDetection.status === 'SERVICE_UNAVAILABLE'"
                       type="error" :closable="false" show-icon
                       title="视觉服务不可用"
-                      :description="latestDetection.errorMessage || '检测时视觉服务不可用'"/>
-            <template v-else-if="latestDetection.status === 'SUCCESS'">
-              <p v-if="latestDetection.detectionCount === 0" class="muted">
+                      :description="machineDetection.errorMessage || '检测时视觉服务不可用'"/>
+            <template v-else-if="machineDetection.status === 'SUCCESS'">
+              <div v-if="machineDetection.annotatedImageUrl" class="annotated-image">
+                <el-image :src="machineDetection.annotatedImageUrl" fit="contain"
+                          :preview-src-list="[machineDetection.annotatedImageUrl]" preview-teleported/>
+                <div class="muted">标注图：框为模型检测结果，含类别与置信度</div>
+              </div>
+              <p v-if="machineDetection.detectionCount === 0" class="muted">
                 未检测到缺陷框，不代表质检合格。
               </p>
-              <el-table v-else :data="latestDetection.detections" size="small" border max-height="220">
+              <el-table v-else :data="machineDetection.detections" size="small" border max-height="220">
                 <el-table-column prop="class_name" label="缺陷类别" width="120"/>
                 <el-table-column label="置信度" width="100">
                   <template #default="{ row }">{{ formatConfidence(row.confidence) }}</template>
@@ -123,7 +135,7 @@
               </el-table>
             </template>
           </template>
-          <p v-else class="muted">暂无检测结果</p>
+          <p v-else class="muted">该记录未关联机器视觉检测，复核结论由人工给出。</p>
         </template>
       </div>
     </el-drawer>
@@ -145,7 +157,17 @@ const detailVisible = ref(false)
 const record = ref(null)
 const inspection = ref(null)
 
-const latestDetection = computed(() => inspection.value?.detections?.[0] || null)
+const machineDetection = computed(() => {
+  if (!inspection.value || !record.value?.detectionId) return null
+  const detections = inspection.value.detections || []
+  return detections.find(item => item.id === record.value.detectionId) || null
+})
+
+const recordImages = computed(() => {
+  if (!inspection.value || !record.value?.imageId) return []
+  const images = inspection.value.images || []
+  return images.filter(image => image.id === record.value.imageId)
+})
 
 function statusMeta(status) {
   return BATCH_INSPECTION_STATUS[status] || { label: status || '未知', type: 'info' }
@@ -220,5 +242,8 @@ onMounted(fetch)
 .image-meta { margin-top: 4px; font-size: 12px; color: var(--color-text-secondary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .result-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.detect-thumb { width: 72px; height: 52px; border-radius: 4px; }
+.annotated-image { margin: 8px 0 12px; }
+.annotated-image :deep(.el-image) { width: 100%; max-height: 280px; background: #f5f5f5; }
 .muted { font-size: 12px; color: var(--color-text-secondary); }
 </style>

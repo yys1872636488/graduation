@@ -95,9 +95,19 @@ export const BATCH_INSPECTION_STATUS = {
   PENDING_REVIEW: { label: '待复核', type: 'warning' },
   QUALIFIED: { label: '合格', type: 'success' },
   UNQUALIFIED: { label: '不合格', type: 'danger' },
+  RETURNED: { label: '已退货', type: 'danger' },
+  ISOLATED: { label: '已隔离', type: 'warning' },
+  SCRAPPED: { label: '已报废', type: 'info' },
   STOCKED: { label: '已入库', type: 'success' },
   DEPLETED: { label: '已耗尽', type: 'info' },
   ON_HOLD: { label: '暂停使用', type: 'info' },
+}
+
+/** 原材料批次质量状态（独立于库存流转状态） */
+export const BATCH_QUALITY_STATUS = {
+  QUALIFIED: { label: '合格', type: 'success' },
+  UNQUALIFIED: { label: '不合格', type: 'danger' },
+  ON_HOLD: { label: '暂停使用', type: 'warning' },
 }
 
 /** 机器视觉检测结果状态 */
@@ -110,10 +120,10 @@ export const DETECTION_STATUS = {
 
 /** 不合格处理方式（来料） */
 export const DISPOSITIONS = [
-  { value: 'RETURN', label: '退货' },
-  { value: 'ISOLATE', label: '隔离' },
-  { value: 'SCRAP', label: '报废' },
-  { value: 'CONCESSION', label: '让步接收' },
+  { value: 'RETURNED', label: '退货', type: 'danger' },
+  { value: 'ISOLATED', label: '隔离', type: 'warning' },
+  { value: 'SCRAPPED', label: '报废', type: 'info' },
+  { value: 'CONCESSION_ACCEPTED', label: '让步接收', type: 'success' },
 ]
 
 // ========================================
@@ -136,6 +146,7 @@ export const WORK_ORDER_STATUS = {
   PENDING_QC: { label: '待质检', type: 'warning' },
   REWORKING: { label: '返工中', type: 'warning' },
   COMPLETED: { label: '已完成', type: 'success' },
+  TERMINATED: { label: '已终止', type: 'danger' },
   CANCELLED: { label: '已取消', type: 'danger' },
 }
 
@@ -144,6 +155,12 @@ export const FINISHED_INSPECTION_RESULT = {
   QUALIFIED: { label: '合格', type: 'success' },
   PARTIAL: { label: '部分合格', type: 'warning' },
   UNQUALIFIED: { label: '不合格', type: 'danger' },
+}
+
+/** 成品质检类型 */
+export const INSPECTION_TYPES = {
+  FIRST: { label: '首次', type: 'primary' },
+  RECHECK: { label: '复检', type: 'warning' },
 }
 
 /** 不合格品处理类型 */
@@ -186,8 +203,23 @@ export const INVENTORY_BUSINESS_TYPES = {
   MATERIAL_RETURN: { label: '生产退料', type: 'success' },
   FINISHED_INBOUND: { label: '成品入库', type: 'success' },
   SALES_OUTBOUND: { label: '销售出库', type: 'primary' },
-  SALES_RETURN: { label: '销售退回', type: 'success' },
+  SALES_RETURN: { label: '撤销发货退回', type: 'success' },
+  SALES_RETURN_IN: { label: '售后退货入库', type: 'success' },
+  QUARANTINE: { label: '售后隔离/报废', type: 'warning' },
   INVENTORY_ADJUST: { label: '库存调整', type: 'info' },
+}
+
+/** 领料单状态 */
+export const MATERIAL_ISSUE_STATUS = {
+  ISSUED: { label: '已领料', type: 'warning' },
+  PARTIALLY_RETURNED: { label: '部分退料', type: 'info' },
+  RETURNED: { label: '已退料', type: 'success' },
+}
+
+/** 发货单状态 */
+export const SHIPMENT_STATUS = {
+  SHIPPED: { label: '已发货', type: 'success' },
+  CANCELLED: { label: '已撤销', type: 'info' },
 }
 
 /** 销售订单状态 */
@@ -217,3 +249,11 @@ export const AFTER_SALES_STATUS = {
   CLOSED: { label: '已关闭', type: 'info' },
   CANCELLED: { label: '已撤销', type: 'info' },
 }
+
+/** 售后明细处置方式 */
+export const AFTER_SALES_DISPOSITIONS = [
+  { value: 'RESTOCK', label: '验收合格，恢复库存' },
+  { value: 'REPAIR', label: '维修' },
+  { value: 'QUARANTINE', label: '隔离' },
+  { value: 'SCRAP', label: '报废' },
+]

@@ -104,6 +104,11 @@
                     title="检测失败"
                     :description="latestDetection.errorMessage || '请稍后重试'"/>
           <template v-else>
+            <div v-if="latestDetection.annotatedImageUrl" class="annotated-image">
+              <el-image :src="latestDetection.annotatedImageUrl" fit="contain"
+                        :preview-src-list="[latestDetection.annotatedImageUrl]" preview-teleported/>
+              <div class="muted">标注图：框为模型检测结果，含类别与置信度</div>
+            </div>
             <p v-if="latestDetection.detectionCount === 0" class="muted">
               未检测到缺陷框。这不代表质检合格，请结合图片人工复核。
             </p>
@@ -130,11 +135,31 @@
             </el-radio-group>
           </el-form-item>
           <el-form-item v-if="form.conclusion === 'UNQUALIFIED'" label="处理方式" prop="disposition">
-            <el-select v-model="form.disposition" placeholder="请选择处理方式" style="width:220px">
+            <el-select v-model="form.disposition" placeholder="请选择处理方式" style="width:220px"
+                       @change="onDispositionChange">
               <el-option v-for="item in DISPOSITIONS" :key="item.value"
                          :label="item.label" :value="item.value"/>
             </el-select>
+            <span v-if="batchQuantity" class="muted" style="margin-left:12px">
+              批次数量：{{ batchQuantity }} {{ detail?.batch?.unit || '' }}
+            </span>
           </el-form-item>
+          <template v-if="form.conclusion === 'UNQUALIFIED'">
+            <el-form-item v-if="['RETURNED','SCRAPPED'].includes(form.disposition)" label="处置数量">
+              <el-input-number v-model="form.dispositionQuantity" :min="0.01" :max="batchQuantity || undefined"
+                               :precision="2" :controls="false" style="width:180px"/>
+            </el-form-item>
+            <el-form-item v-if="form.disposition" label="处置日期">
+              <el-date-picker v-model="form.dispositionDate" type="date" value-format="YYYY-MM-DD" style="width:180px"/>
+            </el-form-item>
+            <el-form-item v-if="form.disposition === 'CONCESSION_ACCEPTED'" label="审批人">
+              <el-input v-model="form.approver" maxlength="50" placeholder="让步接收审批人" style="width:220px"/>
+            </el-form-item>
+            <el-form-item v-if="form.disposition" label="处置原因">
+              <el-input v-model="form.dispositionReason" type="textarea" :rows="2" maxlength="500"
+                        show-word-limit placeholder="请填写退货/隔离/报废/让步接收原因"/>
+            </el-form-item>
+          </template>
           <el-form-item label="复核意见" prop="opinion">
             <el-input v-model="form.opinion" type="textarea" :rows="3" maxlength="1000"
                       show-word-limit placeholder="请填写复核依据和结论说明"/>
@@ -172,13 +197,17 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { BATCH_INSPECTION_STATUS, DETECTION_STATUS, DISPOSITIONS } from '@/utils/constants'
 import { listMaterialBatches } from '@/api/batch'
 import { getInspectionDetail, reviewBatch } from '@/api/inspection'
+import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+const has = permission => userStore.hasPermission(permission)
 
 const loading = ref(false)
 const saving = ref(false)
@@ -194,6 +223,10 @@ const form = reactive({
   conclusion: '',
   opinion: '',
   disposition: '',
+  dispositionQuantity: null,
+  dispositionDate: '',
+  dispositionReason: '',
+  approver: '',
   remark: '',
 })
 
@@ -203,6 +236,7 @@ const rules = {
 }
 
 const latestDetection = computed(() => detail.value?.detections?.[0] || null)
+const batchQuantity = computed(() => Number(detail.value?.batch?.quantity || 0))
 
 function statusMeta(status) {
   return BATCH_INSPECTION_STATUS[status] || { label: status || '未知', type: 'info' }
@@ -249,10 +283,27 @@ function resetQuery() {
   fetch()
 }
 
+function today() {
+  const d = new Date()
+  const p = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+function onDispositionChange() {
+  if (!form.dispositionDate) form.dispositionDate = today()
+  if (!['RETURNED', 'SCRAPPED'].includes(form.disposition)) {
+    form.dispositionQuantity = null
+  }
+}
+
 function resetForm() {
   form.conclusion = ''
   form.opinion = ''
   form.disposition = ''
+  form.dispositionQuantity = null
+  form.dispositionDate = ''
+  form.dispositionReason = ''
+  form.approver = ''
   form.remark = ''
   formRef.value?.clearValidate()
 }
@@ -267,16 +318,44 @@ async function openReview(row) {
 
 async function submit() {
   if (!await formRef.value.validate().catch(() => false)) return
-  if (form.conclusion === 'UNQUALIFIED' && !form.disposition) {
-    ElMessage.warning('不合格批次请选择处理方式')
-    return
+  if (form.conclusion === 'UNQUALIFIED') {
+    if (!form.disposition) {
+      ElMessage.warning('不合格批次请选择处理方式')
+      return
+    }
+    if (!form.dispositionReason?.trim()) {
+      ElMessage.warning('请填写处置原因')
+      return
+    }
+    if (['RETURNED', 'SCRAPPED'].includes(form.disposition)) {
+      if (!form.dispositionQuantity || Number(form.dispositionQuantity) <= 0) {
+        ElMessage.warning('请填写处置数量')
+        return
+      }
+      if (batchQuantity.value && Number(form.dispositionQuantity) > batchQuantity.value) {
+        ElMessage.warning('处置数量不能超过批次数量')
+        return
+      }
+    }
+    if (form.disposition === 'CONCESSION_ACCEPTED' && !form.approver?.trim()) {
+      ElMessage.warning('让步接收必须填写审批人')
+      return
+    }
   }
   saving.value = true
   try {
-    await reviewBatch(currentBatchId.value, {
-      conclusion: form.conclusion,
+    const conclusion = form.conclusion
+    const isUnqualified = conclusion === 'UNQUALIFIED'
+    const concession = isUnqualified && form.disposition === 'CONCESSION_ACCEPTED'
+    const reviewedBatchId = currentBatchId.value
+    await reviewBatch(reviewedBatchId, {
+      conclusion,
       opinion: form.opinion,
-      disposition: form.conclusion === 'UNQUALIFIED' ? form.disposition : '',
+      disposition: isUnqualified ? form.disposition : '',
+      dispositionQuantity: isUnqualified ? form.dispositionQuantity : null,
+      dispositionDate: isUnqualified ? (form.dispositionDate || null) : null,
+      dispositionReason: isUnqualified ? form.dispositionReason : '',
+      approver: isUnqualified ? form.approver : '',
       remark: form.remark,
       imageId: latestDetection.value?.imageId || null,
       detectionId: latestDetection.value?.id || null,
@@ -284,12 +363,24 @@ async function submit() {
     ElMessage.success('复核结论已保存')
     drawerVisible.value = false
     fetch()
+    if ((conclusion === 'QUALIFIED' || concession)
+        && has('warehouse:inbound') && has('inventory:inbound-material')) {
+      ElMessageBox.confirm(
+        concession ? '让步接收已登记，是否前往原材料入库？' : '复核合格，是否前往原材料入库？',
+        '下一步',
+        { confirmButtonText: '去入库', cancelButtonText: '留在本页', type: 'success' },
+      ).then(() => router.push({ path: '/warehouse/inbound', query: { batchId: reviewedBatchId, type: 'material' } }))
+        .catch(() => {})
+    }
   } finally {
     saving.value = false
   }
 }
 
 onMounted(async () => {
+  if (route.query.inspectionStatus) {
+    query.inspectionStatus = String(route.query.inspectionStatus)
+  }
   await fetch()
   if (route.query.batchId) {
     const batchId = Number(route.query.batchId)
@@ -300,7 +391,7 @@ onMounted(async () => {
       resetForm()
       drawerVisible.value = true
     } catch {
-      // 批次不存在时保持列表页
+      ElMessage.warning('未找到该批次，可能已完成复核或状态已变化')
     }
   }
 })
@@ -316,5 +407,7 @@ onMounted(async () => {
 .image-meta { margin-top: 4px; font-size: 12px; color: var(--color-text-secondary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .result-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.annotated-image { margin: 8px 0 12px; }
+.annotated-image :deep(.el-image) { width: 100%; max-height: 300px; background: #f5f5f5; }
 .muted { font-size: 12px; color: var(--color-text-secondary); }
 </style>

@@ -21,7 +21,7 @@
             <span class="stat-label">已授权限</span>
           </div>
           <div class="stat">
-            <span class="stat-num">{{ totalPerms - 1 }}</span>
+            <span class="stat-num">{{ totalPerms }}</span>
             <span class="stat-label">可配权限</span>
           </div>
         </div>
@@ -55,6 +55,14 @@
         <div v-for="group in permGroups" :key="group.id" class="perm-module">
           <div class="module-header" @click="group.collapsed = !group.collapsed">
             <div class="module-info">
+              <el-checkbox
+                :model-value="group.selectedCount > 0"
+                :indeterminate="group.selectedCount > 0 && group.selectedCount < group.totalCount"
+                :disabled="group.totalCount === 0"
+                size="small"
+                @change="value => toggleModule(group, value)"
+                @click.stop
+              />
               <el-icon :size="18"><component :is="group.icon || 'FolderOpened'" /></el-icon>
               <span class="module-name">{{ group.name }}</span>
               <el-tag size="small" type="info">{{ group.selectedCount }} / {{ group.totalCount }}</el-tag>
@@ -125,11 +133,20 @@ const totalPerms = ref(0), rolePermCounts = ref({})
 
 const MODULE_ORDER = ['dashboard', 'system', 'basic', 'procurement', 'inspection', 'production', 'warehouse', 'sales', 'traceability']
 
-const selectedTotal = computed(() => permGroups.value.reduce((s, g) => s + g.selectedCount, 0))
-const totalPermsForRole = computed(() => permGroups.value.reduce((s, g) => s + g.totalCount, 0))
+// 保存时会自动补齐父菜单，因此统计中也计入“有子项被选中”的模块父节点；
+// 工作台不在此抽屉中展示，但保存时必须保留角色原有的工作台权限。
+const selectedTotal = computed(() => {
+  const visible = permGroups.value.reduce(
+    (s, g) => s + g.selectedCount + (g.selectedCount > 0 ? 1 : 0), 0)
+  const dashboard = allPerms.value.find(p => p.permCode === 'dashboard')
+  return visible + (dashboard && rolePermIds.value.includes(dashboard.id) ? 1 : 0)
+})
+const totalPermsForRole = computed(() => allPerms.value.length)
 
 function getPermCount(roleId) { return rolePermCounts.value[roleId] || 0 }
-function getPermPercent(roleId) { return totalPerms.value > 1 ? Math.round(getPermCount(roleId) / (totalPerms.value - 1) * 100) : 0 }
+function getPermPercent(roleId) {
+  return totalPerms.value > 0 ? Math.round(getPermCount(roleId) / totalPerms.value * 100) : 0
+}
 
 async function fetchRoles() {
   const r = await listRoles()
@@ -209,15 +226,31 @@ function clearModule(g) {
   g.subGroups.forEach(sg => sg.items.forEach(i => i.checked = false))
   g.buttons.forEach(b => b.checked = false)
 }
+function toggleModule(g, checked) {
+  if (checked) selectModule(g)
+  else clearModule(g)
+}
 
 async function savePerms() {
   saving.value = true
   try {
-    const ids = []
+    // 勾选子菜单/按钮时自动补齐所有祖先菜单，避免保存后父菜单缺失导致整组菜单消失；
+    // 工作台不在抽屉中展示，保留角色原有的工作台权限，避免保存后被误删。
+    const permissionById = new Map(allPerms.value.map(p => [p.id, p]))
+    const selectedIds = new Set(
+      rolePermIds.value.filter(id => permissionById.get(id)?.permCode === 'dashboard'))
+    const addWithAncestors = (id) => {
+      let current = permissionById.get(id)
+      while (current && !selectedIds.has(current.id)) {
+        selectedIds.add(current.id)
+        current = current.parentId ? permissionById.get(current.parentId) : null
+      }
+    }
     permGroups.value.forEach(g => {
-      g.subGroups.forEach(sg => sg.items.forEach(i => { if (i.checked) ids.push(i.id) }))
-      g.buttons.forEach(b => { if (b.checked) ids.push(b.id) })
+      g.subGroups.forEach(sg => sg.items.forEach(i => { if (i.checked) addWithAncestors(i.id) }))
+      g.buttons.forEach(b => { if (b.checked) addWithAncestors(b.id) })
     })
+    const ids = Array.from(selectedIds)
     await assignPermissions(currentRole.value.id, ids)
     ElMessage.success('权限配置已保存，用户重新登录后生效')
     drawerVisible.value = false

@@ -140,6 +140,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { MATERIAL_ISSUE_STATUS } from '@/utils/constants'
 import { listMaterialIssues, createMaterialIssue, returnMaterialIssue, listWorkOrders } from '@/api/production'
 import { listMaterialBatches } from '@/api/batch'
 
@@ -156,13 +157,8 @@ const formVisible = ref(false), formRef = ref(null)
 const returnVisible = ref(false), returnItems = ref([]), returnIssueId = ref(null)
 const returnIssueNo = ref(''), returnReason = ref(''), returning = ref(false)
 
-const ISSUE_STATUS = {
-  ISSUED: { label: '已领料', type: 'warning' },
-  PARTIALLY_RETURNED: { label: '部分退料', type: 'info' },
-  RETURNED: { label: '已退料', type: 'success' },
-}
 function issueStatusMeta(status) {
-  return ISSUE_STATUS[status] || { label: status || '—', type: 'info' }
+  return MATERIAL_ISSUE_STATUS[status] || { label: status || '—', type: 'info' }
 }
 function returnable(row) {
   return Math.max(0, Number(row.quantity || 0) - Number(row.returnedQuantity || 0))
@@ -236,7 +232,8 @@ async function openCreate(presetWorkOrderId = null) {
   orders.value = (orderRes.data.records || []).filter(o =>
     ['PENDING', 'IN_PROGRESS', 'REWORKING'].includes(o.status))
   batches.value = batchRes.data.records || []
-  form.workOrderId = presetWorkOrderId
+  form.workOrderId = presetWorkOrderId && orders.value.some(o => o.id === presetWorkOrderId)
+    ? presetWorkOrderId : null
   form.issueDate = today()
   form.issuer = operatorName()
   addItem()
@@ -276,6 +273,9 @@ onMounted(async () => {
   await fetch()
   if (query.workOrderId) {
     await openCreate(query.workOrderId)
+    if (!orders.value.some(o => o.id === query.workOrderId)) {
+      ElMessage.warning('未找到可领料的生产工单，可能状态已变化')
+    }
   }
 })
 </script>

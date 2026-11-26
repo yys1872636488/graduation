@@ -39,9 +39,10 @@
             <el-tag :type="statusMeta(row.status).type" size="small">{{ statusMeta(row.status).label }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
+            <el-button v-if="canRegisterArrival(row)" link type="success" @click="goArrival(row)">去登记到货</el-button>
             <el-button v-if="row.status === 'DRAFT' && has('purchase:edit')" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.status === 'DRAFT' && has('purchase:submit')" link type="success" @click="submitOrder(row)">提交</el-button>
             <el-button v-if="['DRAFT', 'SUBMITTED'].includes(row.status) && has('purchase:edit')"
@@ -151,6 +152,10 @@
           <el-table-column prop="unit" label="单位" width="70"/>
           <el-table-column prop="unitPrice" label="单价" width="90"/>
         </el-table>
+
+        <div v-if="canRegisterArrival(detail)" class="drawer-actions">
+          <el-button type="success" @click="goArrival(detail)">去登记到货</el-button>
+        </div>
       </div>
     </el-drawer>
   </div>
@@ -158,6 +163,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { PURCHASE_ORDER_STATUS } from '@/utils/constants'
@@ -165,6 +171,7 @@ import { listPurchaseOrders, getPurchaseOrder, createPurchaseOrder, updatePurcha
 import { listSuppliers } from '@/api/supplier'
 import { listMaterials } from '@/api/material'
 
+const router = useRouter()
 const userStore = useUserStore()
 const has = permission => userStore.hasPermission(permission)
 
@@ -335,6 +342,15 @@ async function openDetail(row) {
   detailVisible.value = true
 }
 
+function canRegisterArrival(row) {
+  return row && ['SUBMITTED', 'PARTIAL_RECEIVED'].includes(row.status)
+    && has('procurement:arrival') && has('arrival:register')
+}
+
+function goArrival(row) {
+  router.push({ path: '/procurement/arrivals', query: { orderId: row.id } })
+}
+
 async function submitOrder(row) {
   const ok = await ElMessageBox.confirm(`确定提交采购订单「${row.orderNo}」？提交后明细不可编辑。`, '提交确认', { type: 'warning' }).catch(() => false)
   if (!ok) return
@@ -359,5 +375,6 @@ onMounted(fetch)
 .page-header h2 { margin: 0; }
 .add-item { margin-top: 10px; }
 .section-title { margin: 24px 0 10px; font-size: 13px; font-weight: 600; color: var(--color-text-secondary); }
+.drawer-actions { margin-top: 16px; text-align: right; }
 .table-footer { display: flex; justify-content: flex-end; margin-top: var(--spacing-md); }
 </style>
