@@ -21,6 +21,7 @@ public class SalesOrder {
     private Long createdBy;
     private Long cancelledBy;
     private LocalDateTime cancelledAt;
+    private String cancelReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

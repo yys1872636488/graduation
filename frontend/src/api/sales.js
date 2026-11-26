@@ -16,8 +16,8 @@ export function updateSalesOrder(id, data) {
   return request.put(`/sales-orders/${id}`, data)
 }
 
-export function cancelSalesOrder(id) {
-  return request.post(`/sales-orders/${id}/cancel`)
+export function cancelSalesOrder(id, reason) {
+  return request.post(`/sales-orders/${id}/cancel`, { reason })
 }
 
 export function completeSalesOrder(id) {

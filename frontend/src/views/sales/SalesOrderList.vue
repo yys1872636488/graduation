@@ -211,9 +211,20 @@ function goOrderTrace(row) {
   router.push({ path: '/traceability/detail', query: { type: 'order', no: row.orderNo } })
 }
 async function cancelOrder(row) {
-  const ok = await ElMessageBox.confirm(`确定取消销售订单「${row.orderNo}」？`, '取消确认', { type: 'warning' }).catch(() => false)
-  if (!ok) return
-  await cancelSalesOrder(row.id); ElMessage.success('订单已取消'); fetch()
+  const { value } = await ElMessageBox.prompt(
+    `确定取消销售订单「${row.orderNo}」？请填写取消原因。`,
+    '取消确认',
+    {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputPlaceholder: '请输入取消原因',
+      inputValidator: v => (v && v.trim() ? true : '请填写取消原因'),
+    },
+  ).catch(() => ({ value: null }))
+  if (!value) return
+  await cancelSalesOrder(row.id, value.trim())
+  ElMessage.success('订单已取消')
+  fetch()
 }
 async function completeOrder(row) {
   const ok = await ElMessageBox.confirm(`确定将销售订单「${row.orderNo}」标记为已完成？`, '确认完成', { type: 'success' }).catch(() => false)

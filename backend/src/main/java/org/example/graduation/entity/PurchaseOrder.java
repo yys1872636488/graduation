@@ -22,6 +22,7 @@ public class PurchaseOrder {
     private Long createdBy;
     private Long cancelledBy;
     private LocalDateTime cancelledAt;
+    private String cancelReason;
     private LocalDateTime submittedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

@@ -1,6 +1,9 @@
 <template>
   <div class="page-container">
-    <h2>库存查询</h2>
+    <div class="page-header">
+      <h2>库存查询</h2>
+      <el-button v-if="has('inventory:adjust')" type="primary" :loading="reconciling" @click="openReconcile">库存对账</el-button>
+    </div>
 
     <div class="search-card">
       <el-form :model="query" inline>
@@ -42,9 +45,10 @@
           <template #default="{row}">{{ row.availableQuantity }} {{ row.unit }}</template>
         </el-table-column>
         <el-table-column prop="updatedAt" label="更新时间" width="165"/>
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column label="操作" width="140" fixed="right">
           <template #default="{row}">
             <el-button v-if="has('inventory:adjust')" link type="primary" @click="openAdjust(row)">调整</el-button>
+            <el-button v-if="has('inventory:adjust')" link type="warning" @click="openTransfer(row)">移库</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -70,6 +74,51 @@
         <el-button type="primary" :loading="adjusting" @click="submitAdjust">确认调整</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="transferVisible" title="库存移库" width="500px" @closed="resetTransfer">
+      <el-form label-width="100px">
+        <el-form-item label="批次">{{ transferRow?.batchNo }}</el-form-item>
+        <el-form-item label="当前仓库">{{ transferRow?.warehouseName }}</el-form-item>
+        <el-form-item label="当前可用">{{ transferRow?.availableQuantity }} {{ transferRow?.unit }}</el-form-item>
+        <el-form-item label="目标仓库" required>
+          <el-select v-model="transferWarehouseId" filterable placeholder="请选择目标仓库" style="width:100%">
+            <el-option v-for="w in warehouses.filter(item => item.id !== transferRow?.warehouseId)"
+                       :key="w.id" :label="w.name" :value="w.id"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="移库原因" required>
+          <el-input v-model="transferReason" type="textarea" :rows="2" maxlength="200"
+                    show-word-limit placeholder="请填写移库原因（必填）"/>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="transferVisible=false">取消</el-button>
+        <el-button type="primary" :loading="transferring" @click="submitTransfer">确认移库</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="reconcileVisible" title="库存对账结果" width="800px">
+      <template v-if="reconcileResult">
+        <p class="muted">
+          原材料检查 {{ reconcileResult.materialChecked }} 个，修正 {{ reconcileResult.materialFixed }} 个；
+          成品检查 {{ reconcileResult.finishedChecked }} 个，修正 {{ reconcileResult.finishedFixed }} 个。
+        </p>
+        <el-table v-if="reconcileResult.fixes?.length" :data="reconcileResult.fixes" size="small" border max-height="380">
+          <el-table-column label="类型" width="80" align="center">
+            <template #default="{row}">{{ row.itemType === 'MATERIAL' ? '原材料' : '成品' }}</template>
+          </el-table-column>
+          <el-table-column prop="batchNo" label="批次号" width="170"/>
+          <el-table-column prop="beforeAvailable" label="调整前可用" width="100" align="right"/>
+          <el-table-column prop="afterAvailable" label="调整后可用" width="100" align="right"/>
+          <el-table-column label="状态变化" min-width="170">
+            <template #default="{row}">{{ row.beforeStatus }} → {{ row.afterStatus }}</template>
+          </el-table-column>
+          <el-table-column prop="action" label="说明" min-width="160"/>
+        </el-table>
+        <el-empty v-else description="库存余额与批次缓存一致，无需修正" :image-size="60"/>
+      </template>
+      <template #footer><el-button @click="reconcileVisible=false">关闭</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
@@ -77,12 +126,14 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { listInventory, adjustInventory } from '@/api/inventory'
+import { listInventory, adjustInventory, reconcileInventory, transferInventory } from '@/api/inventory'
 import { listWarehouses } from '@/api/warehouse'
 
 const userStore = useUserStore()
 const has = permission => userStore.hasPermission(permission)
 const adjustVisible = ref(false), adjustRow = ref(null), adjustQuantity = ref(0), adjustReason = ref(''), adjusting = ref(false)
+const reconcileVisible = ref(false), reconcileResult = ref(null), reconciling = ref(false)
+const transferVisible = ref(false), transferRow = ref(null), transferWarehouseId = ref(null), transferReason = ref(''), transferring = ref(false)
 
 const loading = ref(false)
 const data = ref([]), total = ref(0), warehouses = ref([])
@@ -131,6 +182,40 @@ async function submitAdjust() {
     adjustVisible.value = false
     fetch()
   } finally { adjusting.value = false }
+}
+function openTransfer(row) {
+  transferRow.value = row
+  transferWarehouseId.value = null
+  transferReason.value = ''
+  transferVisible.value = true
+}
+function resetTransfer() { transferRow.value = null; transferWarehouseId.value = null; transferReason.value = '' }
+async function submitTransfer() {
+  if (!transferWarehouseId.value) { ElMessage.warning('请选择目标仓库'); return }
+  if (!transferReason.value.trim()) { ElMessage.warning('请填写移库原因'); return }
+  transferring.value = true
+  try {
+    await transferInventory({
+      itemType: transferRow.value.itemType,
+      batchId: transferRow.value.batchId,
+      fromWarehouseId: transferRow.value.warehouseId,
+      toWarehouseId: transferWarehouseId.value,
+      reason: transferReason.value.trim(),
+    })
+    ElMessage.success('移库成功')
+    transferVisible.value = false
+    fetch()
+  } finally { transferring.value = false }
+}
+async function openReconcile() {
+  reconciling.value = true
+  try {
+    const r = await reconcileInventory()
+    reconcileResult.value = r.data
+    reconcileVisible.value = true
+    ElMessage.success('库存对账完成')
+    fetch()
+  } finally { reconciling.value = false }
 }
 function resetQuery() { query.warehouseId = null; query.itemType = ''; query.keyword = ''; query.page = 1; fetch() }
 

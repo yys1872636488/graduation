@@ -6,6 +6,7 @@ import org.example.graduation.common.Result;
 import org.example.graduation.dto.AfterSalesCreateDTO;
 import org.example.graduation.dto.AfterSalesCancelDTO;
 import org.example.graduation.dto.AfterSalesProcessDTO;
+import org.example.graduation.dto.OrderCancelDTO;
 import org.example.graduation.dto.SalesOrderSaveDTO;
 import org.example.graduation.dto.ShipmentCancelDTO;
 import org.example.graduation.dto.ShipmentCreateDTO;
@@ -50,8 +51,9 @@ public class SalesController {
 
     @PostMapping("/sales-orders/{id}/cancel")
     @PreAuthorize("hasAuthority('sales:edit')")
-    public Result<?> cancelOrder(@PathVariable Long id) {
-        salesService.cancelOrder(id);
+    public Result<?> cancelOrder(@PathVariable Long id,
+                                 @Valid @RequestBody OrderCancelDTO dto) {
+        salesService.cancelOrder(id, dto.getReason());
         return Result.success();
     }
 

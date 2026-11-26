@@ -20,6 +20,6 @@ export function submitPurchaseOrder(id) {
   return request.post(`/purchase-orders/${id}/submit`)
 }
 
-export function cancelPurchaseOrder(id) {
-  return request.post(`/purchase-orders/${id}/cancel`)
+export function cancelPurchaseOrder(id, reason) {
+  return request.post(`/purchase-orders/${id}/cancel`, { reason })
 }

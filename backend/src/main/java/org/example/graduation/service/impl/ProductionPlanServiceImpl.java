@@ -20,6 +20,7 @@ import org.example.graduation.mapper.ProductSkuMapper;
 import org.example.graduation.mapper.ProductionPlanMapper;
 import org.example.graduation.mapper.WorkOrderMapper;
 import org.example.graduation.security.CurrentUserProvider;
+import org.example.graduation.service.BusinessSequenceService;
 import org.example.graduation.service.ProductionPlanService;
 import org.example.graduation.service.ProductionWorkflowService;
 import org.example.graduation.service.WorkOrderService;
@@ -51,6 +52,7 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
     private final ProductMapper productMapper;
     private final ProductSkuMapper skuMapper;
     private final CurrentUserProvider currentUserProvider;
+    private final BusinessSequenceService sequenceService;
     private final ProductionWorkflowService workflowService;
     private final WorkOrderService workOrderService;
 
@@ -90,6 +92,7 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
     }
 
     @Override
+    @Transactional
     public ProductionPlanVO create(ProductionPlanSaveDTO dto) {
         validateProductSku(dto.getProductId(), dto.getSkuId());
         validateDates(dto);
@@ -409,16 +412,10 @@ public class ProductionPlanServiceImpl implements ProductionPlanService {
     }
 
     private String generatePlanNo() {
-        String prefix = "PP-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = planMapper.selectCount(new LambdaQueryWrapper<ProductionPlan>()
-                .likeRight(ProductionPlan::getPlanNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "PP-" + sequenceService.today() + "-" + sequenceService.next("PRODUCTION_PLAN");
     }
 
     private String generateWorkOrderNo() {
-        String prefix = "WO-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = workOrderMapper.selectCount(new LambdaQueryWrapper<WorkOrder>()
-                .likeRight(WorkOrder::getWorkOrderNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "WO-" + sequenceService.today() + "-" + sequenceService.next("WORK_ORDER");
     }
 }

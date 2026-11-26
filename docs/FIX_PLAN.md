@@ -104,6 +104,22 @@ mysqldump -u root -p graduation_db > backup_before_fix_20261126.sql
 > 发货单、售后单、采购订单、销售订单、到货、生产计划、工单补
 > `cancelled_by/cancelled_at`，工单终止补 `terminated_by`；
 > 操作日志补 `object_type/object_id`。个别辅助表的 `created_by` 尚未统一。
+>
+> P2-7 已完成：采购/销售/计划/工单/领料/成品质检/成品批次/发货/售后/库存流水
+> 全部改用 `sys_sequence` 原子取号，历史最大序号已回填。
+>
+> P2-8 已完成：采购订单、销售订单取消必须填写原因，
+> 后端校验并写入 `cancel_reason`，前端取消弹窗录入原因。
+>
+> P2-3 的单位部分已完成：采购明细单位强制继承原材料主数据，
+> 前端传入的自由文本单位会被后端覆盖。
+>
+> P2-3 的库存来源部分已完成：新增“库存对账”，以 `inventory` 余额重算
+> `material_batch.available_quantity` 并修正成品批次状态。
+>
+> P2-3 的仓库维度已完成“整批移库”：同一批次可在仓库间完整转移，
+> 写 `INVENTORY_TRANSFER_OUT/IN` 流水，成品批次同步更新仓库。
+> 同一批次拆分到多个仓库、领料/发货时选择仓库仍未实施。
 
 ---
 

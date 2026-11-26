@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.example.graduation.common.Result;
 import org.example.graduation.dto.FinishedInboundDTO;
 import org.example.graduation.dto.InventoryAdjustDTO;
+import org.example.graduation.dto.InventoryTransferDTO;
 import org.example.graduation.dto.MaterialInboundDTO;
 import org.example.graduation.service.InventoryService;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -43,6 +44,20 @@ public class InventoryController {
     public Result<?> materialInbound(@Valid @RequestBody MaterialInboundDTO dto) {
         return Result.success(inventoryService.materialInbound(
                 dto.getBatchId(), dto.getWarehouseId()));
+    }
+
+    @PostMapping("/transfer")
+    @PreAuthorize("hasAuthority('inventory:adjust')")
+    public Result<?> transfer(@Valid @RequestBody InventoryTransferDTO dto) {
+        inventoryService.transfer(dto.getItemType(), dto.getBatchId(),
+                dto.getFromWarehouseId(), dto.getToWarehouseId(), dto.getReason());
+        return Result.success();
+    }
+
+    @PostMapping("/reconcile")
+    @PreAuthorize("hasAuthority('inventory:adjust')")
+    public Result<?> reconcile() {
+        return Result.success(inventoryService.reconcile());
     }
 
     @PostMapping("/adjust")

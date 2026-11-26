@@ -5,8 +5,14 @@ import org.example.graduation.vo.InventoryTransactionVO;
 import org.example.graduation.vo.InventoryVO;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 public interface InventoryService {
+
+    Map<String, Object> reconcile();
+
+    void transfer(String itemType, Long batchId, Long fromWarehouseId,
+                  Long toWarehouseId, String reason);
 
     Page<InventoryVO> list(Integer page, Integer size, Long warehouseId,
                            String itemType, String keyword);

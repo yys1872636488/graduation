@@ -18,3 +18,11 @@ export function finishedInbound(data) {
 export function adjustInventory(data) {
   return request.post('/inventory/adjust', data)
 }
+
+export function reconcileInventory() {
+  return request.post('/inventory/reconcile')
+}
+
+export function transferInventory(data) {
+  return request.post('/inventory/transfer', data)
+}

@@ -23,4 +23,6 @@ public final class InventoryConstants {
     public static final String SALES_RETURN_IN = "SALES_RETURN_IN";
     public static final String QUARANTINE = "QUARANTINE";
     public static final String INVENTORY_ADJUST = "INVENTORY_ADJUST";
+    public static final String INVENTORY_TRANSFER_OUT = "INVENTORY_TRANSFER_OUT";
+    public static final String INVENTORY_TRANSFER_IN = "INVENTORY_TRANSFER_IN";
 }

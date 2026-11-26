@@ -360,9 +360,18 @@ async function submitOrder(row) {
 }
 
 async function cancelOrder(row) {
-  const ok = await ElMessageBox.confirm(`确定取消采购订单「${row.orderNo}」？`, '取消确认', { type: 'warning' }).catch(() => false)
-  if (!ok) return
-  await cancelPurchaseOrder(row.id)
+  const { value } = await ElMessageBox.prompt(
+    `确定取消采购订单「${row.orderNo}」？请填写取消原因。`,
+    '取消确认',
+    {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputPlaceholder: '请输入取消原因',
+      inputValidator: v => (v && v.trim() ? true : '请填写取消原因'),
+    },
+  ).catch(() => ({ value: null }))
+  if (!value) return
+  await cancelPurchaseOrder(row.id, value.trim())
   ElMessage.success('采购订单已取消')
   fetch()
 }

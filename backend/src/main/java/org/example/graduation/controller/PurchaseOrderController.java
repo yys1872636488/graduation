@@ -3,6 +3,7 @@ package org.example.graduation.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.graduation.common.Result;
+import org.example.graduation.dto.OrderCancelDTO;
 import org.example.graduation.dto.PurchaseOrderSaveDTO;
 import org.example.graduation.service.PurchaseOrderService;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -52,8 +53,9 @@ public class PurchaseOrderController {
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAuthority('purchase:edit')")
-    public Result<?> cancel(@PathVariable Long id) {
-        purchaseOrderService.cancel(id);
+    public Result<?> cancel(@PathVariable Long id,
+                            @Valid @RequestBody OrderCancelDTO dto) {
+        purchaseOrderService.cancel(id, dto.getReason());
         return Result.success();
     }
 }

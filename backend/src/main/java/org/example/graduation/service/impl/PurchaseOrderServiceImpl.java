@@ -16,6 +16,7 @@ import org.example.graduation.mapper.PurchaseOrderItemMapper;
 import org.example.graduation.mapper.PurchaseOrderMapper;
 import org.example.graduation.mapper.SupplierMapper;
 import org.example.graduation.security.CurrentUserProvider;
+import org.example.graduation.service.BusinessSequenceService;
 import org.example.graduation.service.PurchaseOrderService;
 import org.example.graduation.vo.PurchaseOrderItemVO;
 import org.example.graduation.vo.PurchaseOrderVO;
@@ -42,6 +43,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     private final SupplierMapper supplierMapper;
     private final MaterialMapper materialMapper;
     private final CurrentUserProvider currentUserProvider;
+    private final BusinessSequenceService sequenceService;
 
     @Override
     public Page<PurchaseOrderVO> list(Integer page, Integer size, String keyword,
@@ -140,7 +142,13 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     }
 
     @Override
-    public void cancel(Long id) {
+    public void cancel(Long id, String reason) {
+        if (!org.springframework.util.StringUtils.hasText(reason)) {
+            throw new BusinessException("请填写取消原因");
+        }
+        if (reason.trim().length() > 200) {
+            throw new BusinessException("取消原因不能超过200个字符");
+        }
         PurchaseOrder order = requireOrder(id);
         if (!ProcurementStatus.DRAFT.equals(order.getStatus())
                 && !ProcurementStatus.SUBMITTED.equals(order.getStatus())) {
@@ -156,6 +164,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         order.setStatus(ProcurementStatus.CANCELLED);
         order.setCancelledBy(currentUserProvider.getUserId());
         order.setCancelledAt(LocalDateTime.now());
+        order.setCancelReason(reason.trim());
         orderMapper.updateById(order);
     }
 
@@ -186,9 +195,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             if (item.getQuantity() == null || item.getQuantity().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new BusinessException("采购数量必须大于0");
             }
-            if (!StringUtils.hasText(item.getUnit())) {
-                item.setUnit(material.getUnit());
-            }
+            // 单位以原材料主数据为准，忽略前端传入的自由文本
+            item.setUnit(material.getUnit());
         }
     }
 
@@ -289,9 +297,6 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     }
 
     private String generateOrderNo() {
-        String prefix = "PO-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = orderMapper.selectCount(new LambdaQueryWrapper<PurchaseOrder>()
-                .likeRight(PurchaseOrder::getOrderNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "PO-" + sequenceService.today() + "-" + sequenceService.next("PURCHASE_ORDER");
     }
 }

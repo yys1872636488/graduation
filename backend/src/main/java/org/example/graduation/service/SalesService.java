@@ -19,7 +19,7 @@ public interface SalesService {
 
     SalesOrderVO createOrder(SalesOrderSaveDTO dto);
 
-    void cancelOrder(Long id);
+    void cancelOrder(Long id, String reason);
 
     SalesOrderVO completeOrder(Long id);
 

@@ -26,6 +26,7 @@ import org.example.graduation.mapper.ProductMapper;
 import org.example.graduation.mapper.ProductSkuMapper;
 import org.example.graduation.mapper.WarehouseMapper;
 import org.example.graduation.security.CurrentUserProvider;
+import org.example.graduation.service.BusinessSequenceService;
 import org.example.graduation.service.InventoryService;
 import org.example.graduation.vo.InventoryTransactionVO;
 import org.example.graduation.vo.InventoryVO;
@@ -37,7 +38,9 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -56,6 +59,7 @@ public class InventoryServiceImpl implements InventoryService {
     private final WarehouseMapper warehouseMapper;
     private final MaterialIssueItemMapper issueItemMapper;
     private final CurrentUserProvider currentUserProvider;
+    private final BusinessSequenceService sequenceService;
 
     @Override
     public Page<InventoryVO> list(Integer page, Integer size, Long warehouseId,
@@ -188,6 +192,159 @@ public class InventoryServiceImpl implements InventoryService {
                 transactionPage.getCurrent(), transactionPage.getSize(), transactionPage.getTotal());
         result.setRecords(vos);
         return result;
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> reconcile() {
+        List<Map<String, Object>> fixes = new ArrayList<>();
+        int materialChecked = 0;
+        int materialFixed = 0;
+        for (MaterialBatch batch : materialBatchMapper.selectList(null)) {
+            materialChecked++;
+            BigDecimal expected = inventoryMapper.selectList(
+                            new LambdaQueryWrapper<Inventory>()
+                                    .eq(Inventory::getItemType, InventoryConstants.ITEM_MATERIAL)
+                                    .eq(Inventory::getBatchId, batch.getId()))
+                    .stream()
+                    .map(Inventory::getAvailableQuantity)
+                    .filter(java.util.Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal before = batch.getAvailableQuantity() == null
+                    ? BigDecimal.ZERO : batch.getAvailableQuantity();
+            String beforeStatus = batch.getInspectionStatus();
+            String afterStatus = beforeStatus;
+            if (expected.compareTo(BigDecimal.ZERO) == 0
+                    && ProcurementStatus.STOCKED.equals(beforeStatus)) {
+                afterStatus = ProcurementStatus.DEPLETED;
+            } else if (expected.compareTo(BigDecimal.ZERO) > 0
+                    && ProcurementStatus.DEPLETED.equals(beforeStatus)) {
+                afterStatus = ProcurementStatus.STOCKED;
+            }
+            if (before.compareTo(expected) != 0 || !afterStatus.equals(beforeStatus)) {
+                batch.setAvailableQuantity(expected);
+                batch.setInspectionStatus(afterStatus);
+                materialBatchMapper.updateById(batch);
+                materialFixed++;
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("itemType", InventoryConstants.ITEM_MATERIAL);
+                item.put("batchNo", batch.getBatchNo());
+                item.put("beforeAvailable", before);
+                item.put("afterAvailable", expected);
+                item.put("beforeStatus", beforeStatus);
+                item.put("afterStatus", afterStatus);
+                item.put("action", "按库存余额重算批次可用数量");
+                fixes.add(item);
+            }
+        }
+
+        int finishedChecked = 0;
+        int finishedFixed = 0;
+        for (FinishedBatch batch : finishedBatchMapper.selectList(null)) {
+            finishedChecked++;
+            BigDecimal expected = inventoryMapper.selectList(
+                            new LambdaQueryWrapper<Inventory>()
+                                    .eq(Inventory::getItemType, InventoryConstants.ITEM_FINISHED)
+                                    .eq(Inventory::getBatchId, batch.getId()))
+                    .stream()
+                    .map(Inventory::getAvailableQuantity)
+                    .filter(java.util.Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            String beforeStatus = batch.getStatus();
+            String afterStatus = beforeStatus;
+            if (expected.compareTo(BigDecimal.ZERO) == 0
+                    && ProductionStatus.BATCH_AVAILABLE.equals(beforeStatus)) {
+                afterStatus = ProductionStatus.BATCH_DEPLETED;
+            } else if (expected.compareTo(BigDecimal.ZERO) > 0
+                    && ProductionStatus.BATCH_DEPLETED.equals(beforeStatus)) {
+                afterStatus = ProductionStatus.BATCH_AVAILABLE;
+            }
+            if (!afterStatus.equals(beforeStatus)) {
+                batch.setStatus(afterStatus);
+                finishedBatchMapper.updateById(batch);
+                finishedFixed++;
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("itemType", InventoryConstants.ITEM_FINISHED);
+                item.put("batchNo", batch.getBatchNo());
+                item.put("beforeAvailable", expected);
+                item.put("afterAvailable", expected);
+                item.put("beforeStatus", beforeStatus);
+                item.put("afterStatus", afterStatus);
+                item.put("action", "按库存余额修正成品批次状态");
+                fixes.add(item);
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("materialChecked", materialChecked);
+        result.put("materialFixed", materialFixed);
+        result.put("finishedChecked", finishedChecked);
+        result.put("finishedFixed", finishedFixed);
+        result.put("fixes", fixes);
+        return result;
+    }
+
+    @Override
+    @Transactional
+    public void transfer(String itemType, Long batchId, Long fromWarehouseId,
+                         Long toWarehouseId, String reason) {
+        String type = itemType == null ? "" : itemType.trim().toUpperCase();
+        boolean material = InventoryConstants.ITEM_MATERIAL.equals(type);
+        if (!material && !InventoryConstants.ITEM_FINISHED.equals(type)) {
+            throw new BusinessException("库存类型不正确");
+        }
+        if (fromWarehouseId.equals(toWarehouseId)) {
+            throw new BusinessException("原仓库和目标仓库不能相同");
+        }
+        requireWarehouse(fromWarehouseId);
+        requireWarehouse(toWarehouseId);
+        Inventory source = inventoryMapper.selectByWarehouseForUpdate(
+                fromWarehouseId, type, batchId);
+        if (source == null) {
+            throw new BusinessException("原仓库没有该批次库存");
+        }
+        BigDecimal quantity = source.getAvailableQuantity();
+        if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("该批次暂无可移库数量");
+        }
+        Inventory target = inventoryMapper.selectOne(new LambdaQueryWrapper<Inventory>()
+                .eq(Inventory::getWarehouseId, toWarehouseId)
+                .eq(Inventory::getItemType, type)
+                .eq(Inventory::getBatchId, batchId)
+                .last("LIMIT 1"));
+        if (target != null) {
+            throw new BusinessException("目标仓库已有该批次库存，不能重复移库");
+        }
+
+        String transferNo = "TR-" + sequenceService.today() + "-"
+                + sequenceService.next("INVENTORY_TRANSFER");
+        recordTransaction(fromWarehouseId, type,
+                material ? source.getMaterialId() : null,
+                material ? null : source.getSkuId(),
+                batchId, InventoryConstants.INVENTORY_TRANSFER_OUT,
+                InventoryConstants.DIRECTION_OUT, quantity, quantity, BigDecimal.ZERO,
+                transferNo, "移库转出：" + reason.trim(),
+                idempotencyKey(InventoryConstants.INVENTORY_TRANSFER_OUT,
+                        transferNo, batchId, InventoryConstants.DIRECTION_OUT));
+        recordTransaction(toWarehouseId, type,
+                material ? source.getMaterialId() : null,
+                material ? null : source.getSkuId(),
+                batchId, InventoryConstants.INVENTORY_TRANSFER_IN,
+                InventoryConstants.DIRECTION_IN, quantity, BigDecimal.ZERO, quantity,
+                transferNo, "移库转入：" + reason.trim(),
+                idempotencyKey(InventoryConstants.INVENTORY_TRANSFER_IN,
+                        transferNo, batchId, InventoryConstants.DIRECTION_IN));
+
+        source.setWarehouseId(toWarehouseId);
+        inventoryMapper.updateById(source);
+
+        if (!material) {
+            FinishedBatch batch = finishedBatchMapper.selectForUpdate(batchId);
+            if (batch != null) {
+                batch.setWarehouseId(toWarehouseId);
+                finishedBatchMapper.updateById(batch);
+            }
+        }
     }
 
     @Override
@@ -645,9 +802,7 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     private String generateTransactionNo() {
-        String prefix = "IT-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = transactionMapper.selectCount(new LambdaQueryWrapper<InventoryTransaction>()
-                .likeRight(InventoryTransaction::getTransactionNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "IT-" + sequenceService.today() + "-"
+                + sequenceService.next("INVENTORY_TRANSACTION");
     }
 }

@@ -15,7 +15,7 @@ import org.apache.ibatis.annotations.Select;
 public interface SysSequenceMapper {
 
     @Insert("INSERT INTO sys_sequence (seq_key, seq_date, current_value) " +
-            "VALUES (#{seqKey}, #{seqDate}, 1) " +
+            "VALUES (#{seqKey}, #{seqDate}, LAST_INSERT_ID(1)) " +
             "ON DUPLICATE KEY UPDATE current_value = LAST_INSERT_ID(current_value + 1)")
     int increment(@Param("seqKey") String seqKey, @Param("seqDate") String seqDate);
 

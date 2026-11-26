@@ -35,6 +35,7 @@ import org.example.graduation.mapper.ShipmentItemMapper;
 import org.example.graduation.mapper.ShipmentMapper;
 import org.example.graduation.mapper.WarehouseMapper;
 import org.example.graduation.security.CurrentUserProvider;
+import org.example.graduation.service.BusinessSequenceService;
 import org.example.graduation.service.InventoryService;
 import org.example.graduation.service.SalesService;
 import org.example.graduation.vo.AfterSalesItemVO;
@@ -96,6 +97,7 @@ public class SalesServiceImpl implements SalesService {
     private final ProductMapper productMapper;
     private final InventoryService inventoryService;
     private final CurrentUserProvider currentUserProvider;
+    private final BusinessSequenceService sequenceService;
 
     @Override
     public Page<SalesOrderVO> listOrders(Integer page, Integer size,
@@ -216,7 +218,13 @@ public class SalesServiceImpl implements SalesService {
     }
 
     @Override
-    public void cancelOrder(Long id) {
+    public void cancelOrder(Long id, String reason) {
+        if (!StringUtils.hasText(reason)) {
+            throw new BusinessException("请填写取消原因");
+        }
+        if (reason.trim().length() > 200) {
+            throw new BusinessException("取消原因不能超过200个字符");
+        }
         SalesOrder order = requireOrder(id);
         if (!SalesStatus.ORDER_PENDING_SHIPMENT.equals(order.getStatus())) {
             throw new BusinessException("只有待发货状态的销售订单可以取消");
@@ -229,6 +237,7 @@ public class SalesServiceImpl implements SalesService {
         order.setStatus(SalesStatus.ORDER_CANCELLED);
         order.setCancelledBy(currentUserProvider.getUserId());
         order.setCancelledAt(LocalDateTime.now());
+        order.setCancelReason(reason.trim());
         orderMapper.updateById(order);
     }
 
@@ -953,23 +962,14 @@ public class SalesServiceImpl implements SalesService {
     }
 
     private String generateOrderNo() {
-        String prefix = "SO-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = orderMapper.selectCount(new LambdaQueryWrapper<SalesOrder>()
-                .likeRight(SalesOrder::getOrderNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "SO-" + sequenceService.today() + "-" + sequenceService.next("SALES_ORDER");
     }
 
     private String generateShipmentNo() {
-        String prefix = "SH-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = shipmentMapper.selectCount(new LambdaQueryWrapper<Shipment>()
-                .likeRight(Shipment::getShipmentNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "SH-" + sequenceService.today() + "-" + sequenceService.next("SHIPMENT");
     }
 
     private String generateAfterSalesNo() {
-        String prefix = "AS-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = afterSalesMapper.selectCount(new LambdaQueryWrapper<AfterSalesRecord>()
-                .likeRight(AfterSalesRecord::getRecordNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "AS-" + sequenceService.today() + "-" + sequenceService.next("AFTER_SALES");
     }
 }

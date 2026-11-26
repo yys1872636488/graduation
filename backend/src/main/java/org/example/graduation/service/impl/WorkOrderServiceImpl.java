@@ -46,6 +46,7 @@ import org.example.graduation.mapper.ProductionProgressMapper;
 import org.example.graduation.mapper.QualityDispositionMapper;
 import org.example.graduation.mapper.WorkOrderMapper;
 import org.example.graduation.security.CurrentUserProvider;
+import org.example.graduation.service.BusinessSequenceService;
 import org.example.graduation.service.WorkOrderService;
 import org.example.graduation.vo.FinishedBatchMaterialVO;
 import org.example.graduation.vo.FinishedBatchVO;
@@ -106,6 +107,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     private final InventoryService inventoryService;
     private final ProductionWorkflowService workflowService;
     private final CurrentUserProvider currentUserProvider;
+    private final BusinessSequenceService sequenceService;
 
     @Override
     public Page<WorkOrderVO> list(Integer page, Integer size, String keyword,
@@ -1554,30 +1556,18 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     }
 
     private String generateWorkOrderNo() {
-        String prefix = "WO-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = workOrderMapper.selectCount(new LambdaQueryWrapper<WorkOrder>()
-                .likeRight(WorkOrder::getWorkOrderNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "WO-" + sequenceService.today() + "-" + sequenceService.next("WORK_ORDER");
     }
 
     private String generateIssueNo() {
-        String prefix = "MI-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = issueMapper.selectCount(new LambdaQueryWrapper<MaterialIssue>()
-                .likeRight(MaterialIssue::getIssueNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "MI-" + sequenceService.today() + "-" + sequenceService.next("MATERIAL_ISSUE");
     }
 
     private String generateInspectionNo() {
-        String prefix = "FI-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = inspectionMapper.selectCount(new LambdaQueryWrapper<FinishedInspection>()
-                .likeRight(FinishedInspection::getInspectionNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "FI-" + sequenceService.today() + "-" + sequenceService.next("FINISHED_INSPECTION");
     }
 
     private String generateBatchNo() {
-        String prefix = "FB-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-";
-        Long count = batchMapper.selectCount(new LambdaQueryWrapper<FinishedBatch>()
-                .likeRight(FinishedBatch::getBatchNo, prefix));
-        return prefix + String.format("%03d", (count == null ? 0 : count) + 1);
+        return "FB-" + sequenceService.today() + "-" + sequenceService.next("FINISHED_BATCH");
     }
 }
