@@ -8,9 +8,9 @@
 
 - **项目名称：** 集成机器视觉的服装产品数字化追溯管理系统设计与实现
 - **项目阶段：** 开发中
-- **最近更新时间：** 2026-10-24
-- **当前开发任务：** 六大业务模块与单据生命周期增强已完成，下一步系统测试、部署文档与 YOLO 接入
-- **总体完成度：** 六个业务模块已全部实现，共 35 张表，93 个权限，4 个角色，约 97 个 API 接口；单据编辑/撤销/退料/库存调整等生命周期能力已补齐
+- **最近更新时间：** 2026-11-26
+- **当前开发任务：** P0-1～P0-6、P1-1～P1-6 已完成；Playwright 只读 161 项 + 写操作主链路 34 项 + 下一步按钮 22 项全部通过；下一步 Git 提交与 P2 加固
+- **总体完成度：** 六个业务模块已全部实现，共 38 张表，93 个权限，4 个角色，105 个 API 接口；单据编辑/撤销/退料/库存调整等生命周期能力已补齐
 
 ## 二、整体开发进度
 
@@ -24,7 +24,7 @@
 | 5 | 销售与售后管理 | ✅ 已完成 | 销售订单、发货、退货/售后处理 |
 | 6 | 生命周期追溯与统计分析 | ✅ 已完成 | 原材料批次正向追溯、成品批次反向追溯、工作台统计 |
 | 7 | 系统测试与部署 | 🔜 下一步 | 功能测试、异常测试、部署说明 |
-| 8 | YOLO 模型接入 | 暂缓 | 用户自行训练模型，最后阶段接入 |
+| 8 | YOLO 模型接入 | ✅ 已完成 | 模型已训练并部署，测试集 mAP50 0.864；推理默认 CPU，详见 `docs/AI_DETECTION.md` |
 
 ## 三、当前项目状态
 
@@ -33,7 +33,7 @@
 - [x] 项目目录及基础配置
 - [x] 前端工程初始化（Vue 3 + Element Plus + Vite）
 - [x] 后端工程初始化（Spring Boot 3.3 + MyBatis-Plus + JWT）
-- [x] 数据库连接与初始化（35 张表）
+- [x] 数据库连接与初始化（38 张表）
 - [x] Python 视觉服务骨架（MODEL_AVAILABLE=False）
 - [x] 登录与权限控制（JWT + Spring Security + @PreAuthorize）
 - [x] 用户管理（CRUD + 禁用/启用 + 重置密码 + 修改角色）
@@ -48,18 +48,18 @@
 ### 3.2 当前可运行状态
 
 - 前端：可启动（npm run dev），登录可用，系统管理+基础档案页面可用
-- 后端：可编译启动（mvn spring-boot:run），89 个 API 接口可用
-- 数据库：35 张表已创建，4 角色/92 权限/4 用户已初始化
-- 机器视觉服务：已安装 FastAPI/Uvicorn 最小依赖并可启动；当前无模型权重，`/detect` 返回 `model_not_configured`，不伪造检测结果
+- 后端：可编译启动（mvn spring-boot:run），105 个 API 接口可用
+- 数据库：38 张表已创建，4 角色/93 权限/4 用户已初始化
+- 机器视觉服务：模型已部署，检测成功返回真实检测框和标注图；无权重时返回 `model_not_configured`，不伪造检测结果
 
 ### 3.3 测试账号
 
 | 用户名 | 密码 | 角色 | 权限数 |
 |--------|------|------|--------|
-| admin | admin123 | 系统管理员 | 92（全部） |
+| admin | admin123 | 系统管理员 | 93（全部） |
 | purchaser | 123456 | 采购人员 | 24 |
 | qc | 123456 | 生产与质检人员 | 45 |
-| warehouse | 123456 | 仓储与销售人员 | 39 |
+| warehouse | 123456 | 仓储与销售人员 | 46 |
 
 > 以上账号仅用于开发演示环境，登录页已不再展示默认账号。部署前必须修改初始密码或移除测试账号。
 
@@ -685,7 +685,7 @@ cd vision-service && venv/Scripts/python -m uvicorn app.main:app --port 8000
 | 2 | 操作日志 `user_id` 仍为 NULL（principal 为用户名，无法直接解析为 ID） | 低 | 未修复 |
 | 3 | 路由守卫只校验登录状态，尚未做菜单/按钮级路由权限校验 | 中 | 未修复 |
 | 4 | 工作台快捷入口未按权限过滤 | 低 | 未修复 |
-| 6 | 视觉服务无模型权重，检测返回 `model_not_configured` | 中 | 待提供权重 |
+| 6 | 视觉服务无模型权重，检测返回 `model_not_configured` | 中 | ✅ 已解决：模型已训练并部署到 `vision-service/models/fabric-defect.pt` |
 | 7 | 自动编号采用“计数+1”，并发或逻辑删除后存在撞号风险 | 低 | 未修复 |
 | 8 | 后端无自动化测试（`src/test` 为空） | 中 | 未开始 |
 | 9 | 开发演示账号仍使用初始密码（admin/admin123 等） | 中 | 部署前需修改或移除 |
@@ -706,15 +706,1156 @@ cd vision-service && venv/Scripts/python -m uvicorn app.main:app --port 8000
 | 23 | 报工撤销仅支持最后一条且未质检，已质检报工不可撤回 | 低 | 设计限制 |
 | 24 | 销售订单编辑采用整单替换明细；已有撤销发货历史时仍允许编辑 | 低 | 设计限制 |
 | 25 | 数据库中保留多批测试数据（工单/计划/领料/发货/售后/调整流水），演示前需决定保留或清理 | 低 | 待确认 |
+| 26 | 本机 GPU 推理触发 cuBLASLt `Illegal instruction`，视觉服务默认使用 CPU | 中 | 已规避：训练用 GPU，推理 CPU；其他机器可设 `DEVICE=0` |
+| 27 | 重装/升级 Ultralytics 会覆盖 DFL matmul 补丁 | 中 | 需重新执行 `scripts/patch_dfl_matmul.py` |
 
 ## 九、Claude Code 交接说明
 
 - **当前项目能否运行：** 可以。后端和前端均可正常启动
-- **当前所在分支：** main
-- **是否存在未提交修改：** 是（修改密码、操作日志、采购、质检、生产、库存、销售、追溯等改动尚未提交）
-- **最近一次测试结果：** 2026-10-24 完成计划变更与界面微调回归：后端编译、前端构建通过，计划变更/异常校验、状态轨迹、到货操作列布局均验证通过；此前已完成 12 个列表接口冒烟和 14 个页面无控制台错误回归
+- **当前所在分支：** feature/lifecycle-and-ui
+- **是否存在未提交修改：** 是（AI 布料瑕疵检测模块、标注图展示、文档与忽略规则）
+- **最近一次测试结果：** 2026-11-25 完成 AI 检测模块：后端编译、前端构建通过；模型训练 100 epochs，测试集 mAP50 0.864 / mAP50-95 0.564；批次 4 完成"上传图片 → 检测 SUCCESS → 批次转 PENDING_REVIEW → 标注图可访问"的接口联调；损坏图片返回 400，无模型权重时返回 `model_not_configured`。2026-11-26 完成 P0-1 权限与菜单修复：后端编译、前端构建通过，四个角色菜单无孤儿节点，仓管员领料读/写权限接口验证通过；完成 P0-4 质检记录证据修正：前端构建通过，记录 2/4 的检测与图片关联接口数据核对通过；完成 P0-3 检测失败状态恢复：视觉服务关闭时批次恢复原状态，重启后检测成功，未配置模型行为不变；完成 P0-2 流程“下一步”入口：13 个页面/目标页 query 已接入，前端构建通过，浏览器逐项点击待验收；完成 P0-5 编号生成：到货号/原材料批次号改用 `sys_sequence`，顺序、撤销和 10 并发测试通过；完成 P0-6 工作台待办：快捷入口按权限过滤，6 类待办接口与列表筛选数量核对通过；完成 P1-1 售后闭环：退货 2 件验收后库存 +2 且写 `SALES_RETURN_IN` 流水，报废写 `QUARANTINE` 流水，超退/撤销发货单/状态回退均被拒绝；完成 P1-2 来料不合格处置：退货/让步接收/非法值拒绝均验证通过，让步接收入库成功且追溯可见；完成 P1-3 返工/复检闭环：首次送检上限与复检分离，复检 10 件后工单完成；多条质检一条全报废不会误完成整单；完成 P1-4 工单终止/短产与取消退料：95/100 终止后作废 5，50 米领料自动退回，计划取消净领料拦截与级联取消验证通过；完成 P1-5 追溯增强：新增订单/发货单/售后单追溯接口，追溯页补齐到货、领料、生产进度和节点跳转；完成 P1-6 状态与统计统一：销售订单可确认完成，批次质量状态独立于流转状态，合格率改为按批次最新复核结论计算并支持日期筛选；完成 Playwright 浏览器验收：只读 161 项 + 写操作主链路 34 项 + 下一步按钮 22 项全部通过，0 页面错误
 - **下次开始前必须阅读：**
   1. `CLAUDE.md`
   2. `docs/SYSTEM_DESIGN.md` 第 5 节（采购与来料质检）
   3. `docs/DEVELOPMENT_LOG.md`（本文）
-  4. 现有 `pom.xml`、已创建的实体类和服务
+  4. `docs/AI_DETECTION.md`（AI 检测数据集、环境、训练与联调记录）
+  5. `docs/FIX_PLAN.md`（2026-11-25 全链路审查后的整改计划，按 P0/P1/P2 排序）
+  6. 现有 `pom.xml`、已创建的实体类和服务
+
+---
+
+## 十、2026-11-25 AI 布料瑕疵检测进展
+
+详见 `docs/AI_DETECTION.md`，本节只做摘要。
+
+### 数据集
+
+- 选用 Roboflow `fabricDD v2`（YOLOv8 格式），经 Kaggle `afiahafiah/7-defect-dataset` 下载。
+- 2792 张图片：train 1950 / valid 562 / test 280；7 个类别；训练集共 2709 个标注框。
+- 本地路径：`datasets/7-defect/fabricdd/`，已加入 `.gitignore`，不提交 Git。
+- 原始 `data.yaml` 路径不适用，新增 `data.local.yaml`。
+- TILDA 因只有文字描述、没有边界框而放弃；ZJU-Leaper 因只有单一 `defect` 类别，仅作备选。
+
+### 环境
+
+- Python 3.14.8、PyTorch 2.9.1+cu126、torchvision 0.24.1+cu126、Ultralytics 8.4.218、NumPy 2.5.5、OpenCV 5.1.0.95。
+- GPU：RTX 4060 Laptop 8GB，驱动 621.01。
+- 问题记录：
+  - PyPI 大文件下载挂起，改为 curl 下载 wheel + 清华镜像安装依赖。
+  - 本机 cuBLASLt 执行矩阵乘法触发 `Illegal instruction`，多个 CUDA 版本均复现；已定位到 YOLO DFL 解码中的 matmul，
+    通过 `scripts/patch_dfl_matmul.py` 改写为等价逐元素乘加绕开，GPU 训练恢复。
+  - 1 epoch 冒烟训练通过，正式训练已完成 100 epochs，最优权重已部署为 `models/fabric-defect.pt`。
+- 验证集（部署的 `best.pt`）：P 0.784、R 0.802、mAP50 0.833、mAP50-95 0.539；测试集：P 0.826、R 0.851、mAP50 0.864、mAP50-95 0.564（每类指标见 `docs/AI_DETECTION.md`）。
+- 本机 GPU 推理仍会触发 cuBLASLt 崩溃，视觉服务默认使用 CPU；实测单张约 72–2294ms，多数约 70–110ms。
+
+### 代码改动
+
+- `vision-service/app/main.py`：实现真实 YOLO 推理、模型状态检查、图片解码校验、标注图生成与 base64 回传。
+- `VisionDetectionResultVO`：新增 `annotatedImageUrl`。
+- `InspectionServiceImpl`：解码并保存标注图到 `backend/uploads/inspection/annotated/{batchId}/`。
+- `InspectionUpload.vue`、`InspectionReview.vue`：展示标注图。
+- `InspectionRecordList.vue`：列表新增检测图缩略图，详情按记录的 `detectionId` 展示标注图。
+- `InspectionRecordQueryVO` / `listRecords`：返回 `annotatedImageUrl`、`imageUrl`、`detectionStatus`、`detectionCount`。
+- `.gitignore`：排除 `datasets/`、`runs/`、预训练权重和结果图。
+
+### 验证状态
+
+- 后端编译通过，前端构建通过。
+- 模型训练、测试集评估与端到端联调均已完成；剩余为浏览器页面人工验收与正式复核结论。
+
+---
+
+## 十一、2026-11-26 P0-1 权限与菜单修复
+
+对应 `docs/FIX_PLAN.md` 的 P0-1。
+
+### 修改内容
+
+- 补齐采购员、质检员、仓管员的父菜单权限，修复角色只勾选子菜单时菜单树丢失整组的问题。
+- 菜单树构建时沿 `parent_id` 自动补齐祖先，避免历史配置缺父项导致菜单消失。
+- 角色权限保存时前后端都自动补齐祖先权限；权限抽屉增加模块级勾选/半选状态。
+- 修复授权抽屉保存时误删“工作台”权限的问题。
+- 仓管员增加“生产管理/领料管理”菜单及 `production:issue-material`、`production:order:read` 权限。
+- 领料/退料接口权限改为 `production:issue-material` 或 `inventory:issue-material` 任一即可。
+- 路由增加 `meta.permission` 校验（含工作台在内的全部业务路由），新增 `/403` 页面；直接输入无权限 URL 会跳转 403。
+
+### 涉及文件
+
+- `backend/src/main/java/org/example/graduation/config/DataInitializer.java`
+- `backend/src/main/java/org/example/graduation/service/impl/AuthServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/service/impl/SysRoleServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/controller/WorkOrderController.java`
+- `frontend/src/router/index.js`
+- `frontend/src/views/system/RoleManage.vue`
+- `frontend/src/views/error/ForbiddenView.vue`（新增）
+- `database/migrations/2026-11-26_role-menu-fix.sql`（新增）
+
+### 数据库与接口变更
+
+- 新增迁移脚本 `2026-11-26_role-menu-fix.sql`，只补 `sys_role_permission` 数据，不修改表结构。
+- 迁移后权限数量：ADMIN 93、PURCHASER 25、PRODUCTION_QC 48、WAREHOUSE_SALES 46。
+- 接口路径和请求/响应结构未变；领料/退料接口的权限表达式放宽为两种权限任一。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| `npm run build` | 通过 |
+| 执行权限迁移脚本 | 通过 |
+| 四角色 `/api/auth/me` 菜单树 | 通过，无孤儿菜单 |
+| 仓管员 `GET /api/work-orders`、`GET /api/material-issues` | 200 |
+| 仓管员领料/退料空请求 | 400（已通过权限，参数校验拦截） |
+| 采购员 `GET /api/work-orders`、`GET /api/material-issues` | 403 |
+| 后端保存权限时自动补父项 | 通过（提交缺少 `basic` 的权限集合后自动补回，集合与保存前一致） |
+| 菜单树自动补父项 | 通过（删除采购员 `basic` 后 `/api/auth/me` 仍返回基础档案分组，随后已恢复） |
+
+### 遗留问题
+
+1. **浏览器人工验收未执行**：需用四个账号分别确认侧边栏菜单分组、无权限 URL 跳转 `/403`、仓管员“领料管理”页面展示。
+2. **真实领料/退料业务未执行**：本次只验证了权限放行，没有实际创建领料单、退料单和库存流水；验收时需用真实工单/批次各做一次并核对库存余额与流水方向。
+3. **后端自动化测试仍为空**：`backend/src/test` 尚未建立，当前回归依赖编译、启动、接口实测和人工验收。
+4. **迁移只在当前本地库执行**：其他环境需执行 `database/migrations/2026-11-26_role-menu-fix.sql`，脚本可重复执行。
+5. **本次修改未提交 Git**：当前分支 `feature/lifecycle-and-ui` 同时包含 AI 检测改动与 P0-1 改动，提交前需按功能拆分，避免混合提交。
+6. **管理员权限比例为 100%**：授权抽屉不展示“工作台”，但保存时会保留该权限；权限总数按 93 计算，避免出现 101% 的显示问题。
+
+### 建议下一步
+
+按 `docs/FIX_PLAN.md` 的顺序继续（P0-4 见第十二节，P0-3 见第十四节，P0-2 见第十五节）：
+
+1. **浏览器逐项验收**：按 P0-2 文档链路从采购订单开始逐项点击，确认自动带出上一步单据；同时完成 P0-1/P0-4 的人工验收项。
+2. P0-5、P0-6 已完成（见第十七、十八节）；P1-1～P1-6 已完成（见第十九至二十四节）；下一步重点转向浏览器验收、系统测试、部署文档和论文材料。
+3. 每完成一项单独编译、构建、验证并记录到本文档；全部完成后再统一整理提交。
+
+---
+
+## 十二、2026-11-26 P0-4 质检记录证据修正
+
+对应 `docs/FIX_PLAN.md` 的 P0-4。
+
+### 修改内容
+
+- `machineDetection` 不再回退到 `detections[0]`；仅在 `record.detectionId` 存在且能匹配时展示对应检测。
+- `machineDetection` 为 `null`（`detectionId` 为空或匹配不到）时，按 FIX_PLAN 要求统一显示：
+  “该记录未关联机器视觉检测，复核结论由人工给出。”
+- “检测图片”区域改为按 `record.imageId` 过滤；没有关联图片时显示“该记录未关联检测图片”。
+- 列表“检测图”列继续使用后端按 `record.detectionId` 返回的 `annotatedImageUrl`，与详情保持一致。
+
+### 涉及文件
+
+- `frontend/src/views/inspection/InspectionRecordList.vue`
+
+### 数据库与接口变更
+
+- 无数据库变更。
+- 无接口路径或结构变更；仅调整前端对已有字段 `detectionId`、`imageId` 的使用方式。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `npm run build` | 通过 |
+| `GET /api/inspection-records` 记录 2 | `detectionId=null`、`imageId=null`、`annotatedImageUrl=null` |
+| `GET /api/inspection-records` 记录 4 | `detectionId=8`、`imageId=8`、`annotatedImageUrl` 非空 |
+| `GET /api/material-batches/2/inspection` | 批次 2 存在检测 3、图片 2；记录 2 因 `detectionId=null` 不再展示它们 |
+| `GET /api/material-batches/4/inspection` | 检测 `[8,7,6]`、图片 `[8,7]`；记录 4 精确匹配检测 8 和图片 8 |
+
+### 未执行/遗留
+
+- 浏览器内打开记录 2 和记录 4 的详情抽屉进行视觉确认尚未执行。
+- 后端自动化测试仍为空，本次为构建 + 真实接口数据核对。
+
+---
+
+## 十三、P0-1 / P0-4 对照 FIX_PLAN 复核（2026-11-26）
+
+复核方式：逐条对照 `docs/FIX_PLAN.md` 的“问题 / 修改方案 / 涉及文件 / 验收”，检查代码、迁移脚本和实际接口数据。
+
+### P0-1
+
+| 文档要求 | 实施情况 | 结论 |
+|---|---|---|
+| 采购员补 `basic`；质检员补 `basic`、`procurement`、`warehouse`；仓管员补 `basic`、`procurement`、`production`、`production:issue`、`production:issue-material` | `DataInitializer` 和迁移脚本均已补齐；另外按 B 项给仓管员补 `production:order:read` 以访问领料列表/工单接口 | 符合，含 B 项必要补充 |
+| 领料/退料接口改为 `hasAnyAuthority('production:issue-material','inventory:issue-material')` | `WorkOrderController` 两个接口均已修改 | 符合 |
+| 仓管员能看到并操作领料管理 | 已授予 `production`、`production:issue`、`production:issue-material`、`production:order:read`；`/api/auth/me` 菜单含“领料管理”，接口读权限 200 | 符合 |
+| 菜单树自动补祖先 | `AuthServiceImpl.buildMenuTree` 沿 `parent_id` 补齐；已用“删除 basic 后仍返回基础档案分组”验证 | 符合 |
+| 授权页子项联动父项、取消父项清空后代 | 模块级勾选/半选；保存时前端自动补祖先；取消模块勾选清空全部子项 | 符合 |
+| 后端保存时校验或自动补全 | `SysRoleServiceImpl.assignPermissions` 自动补齐祖先；已验证提交缺少 `basic` 时自动补回 | 符合 |
+| 每个业务路由加 `meta.permission` | 全部业务路由（含工作台）已加；`/403` 除外 | 符合 |
+| 守卫在 `ensureUserInfo()` 后判断并跳 `/403` | 已实现，新增 `ForbiddenView.vue` 和 `/403` | 符合；浏览器待验收 |
+| 迁移 SQL 可重复执行、不删已有权限 | `INSERT IGNORE`，已在本地库执行 | 符合 |
+
+**P0-1 验收状态**
+
+- 已通过：编译、构建、迁移、四角色菜单无孤儿、仓管领料接口读权限、后端补父项、菜单树补父项。
+- 待人工：浏览器菜单/403、真实领料退料及库存流水。
+
+### P0-4
+
+| 文档要求 | 实施情况 | 结论 |
+|---|---|---|
+| `machineDetection` 不再回退到 `detections[0]` | 已删除回退，仅在 `detectionId` 匹配时返回 | 符合 |
+| `machineDetection` 为 `null` 时显示指定文案 | 已统一为“该记录未关联机器视觉检测，复核结论由人工给出。” | 符合（复核时已修正此前多余的分支文案） |
+| 检测图片按 `record.imageId` 过滤，无图时提示 | `recordImages` 精确过滤；提示“该记录未关联检测图片” | 符合 |
+| 列表“检测图”列与详情一致 | 列表使用后端按 `detectionId` 返回的 `annotatedImageUrl`；记录 2 为空、记录 4 非空 | 符合 |
+| 验收 1/2/3 | 记录 4 精确匹配检测 8/图片 8；批次 2 有检测 3/图片 2 但记录 2 不再展示；列表与详情的 `annotatedImageUrl` 一致 | 代码与接口数据符合；浏览器视觉待验收 |
+
+### 复核发现并已修正的偏差
+
+1. P0-4 原实现对“`detectionId` 有值但匹配不到”使用了另一套提示，不符合文档“`machineDetection` 为 `null` 时显示指定文案”的要求，已改回文档文案。
+2. 路由 `meta.permission` 原未覆盖工作台，已补 `permission: 'dashboard'`，确保“每个业务路由”均有权限声明。
+
+### 仍需人工验收
+
+- P0-1：浏览器内四角色菜单展示、无权限 URL 跳 `/403`、仓管员实际创建领料/退料并核对库存流水。
+- P0-4：浏览器打开记录 2 和记录 4 的详情抽屉确认展示。
+- 后端自动化测试仍为空。
+
+---
+
+## 十四、2026-11-26 P0-3 检测失败状态恢复
+
+对应 `docs/FIX_PLAN.md` 的 P0-3。
+
+### 修改内容
+
+- 在设置 `INSPECTING` 前记录 `previousStatus`。
+- 新增 `restoreBatchStatus()` / `resolveRestoredStatus()`，失败后恢复规则严格按文档：
+  - `PENDING_REVIEW` → `PENDING_REVIEW`
+  - `ON_HOLD` → `ON_HOLD`
+  - `PENDING_INSPECTION` / `INSPECTING` → `PENDING_INSPECTION`
+  - 其他 → 原状态
+- 在以下分支恢复批次状态：
+  - `response == null`
+  - `normalizeDetectionStatus` 返回 `FAILED`
+  - `catch (Exception e)`（视觉服务不可用）
+- 失败记录仍写入 `vision_detection_result`，供审计和页面提示。
+- 未修改前端；检测结果区域已有失败提示。
+
+### 涉及文件
+
+- `backend/src/main/java/org/example/graduation/service/impl/InspectionServiceImpl.java`
+
+### 数据库与接口变更
+
+- 无表结构变更。
+- 无接口路径或响应结构变更。
+- 行为变化：检测失败/异常时批次不再卡在 `INSPECTING`，而是恢复原状态。
+
+### 实际执行的测试
+
+测试对象：批次 4（`MB-20261022-004`）、图片 8；测试后批次状态已恢复为 `UNQUALIFIED`。
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| 视觉服务关闭 + 原状态 `PENDING_INSPECTION` | 返回 `SERVICE_UNAVAILABLE`；批次恢复 `PENDING_INSPECTION`；失败记录 id 13 已写入 |
+| 视觉服务关闭 + 原状态 `PENDING_REVIEW` | 返回 `SERVICE_UNAVAILABLE`；批次保持 `PENDING_REVIEW`；失败记录 id 14 已写入 |
+| 重启视觉服务后再次检测 | 返回 `SUCCESS`，3 个检测框，批次转 `PENDING_REVIEW`，检测记录 id 15 |
+| 无模型权重（`MODEL_PATH=models/__missing__.pt`） | 返回 `MODEL_NOT_CONFIGURED`，批次转 `PENDING_REVIEW`，检测记录 id 16 |
+| 测试后批次状态恢复 | 已恢复为 `UNQUALIFIED` |
+
+### 遗留
+
+- 测试产生的检测记录 13–16 保留在 `vision_detection_result`，未删除。
+- 本次为接口级验证，未做浏览器回归；前端已有失败提示，未改动。
+- 后端自动化测试仍为空。
+
+---
+
+## 十五、2026-11-26 P0-2 流程“下一步”入口
+
+对应 `docs/FIX_PLAN.md` 的 P0-2。
+
+### 修改内容
+
+- 原材料批次列表：`PENDING_INSPECTION` → 去检测；`PENDING_REVIEW` → 去复核；`QUALIFIED` → 去入库。
+- 采购订单列表和详情：`SUBMITTED` / `PARTIAL_RECEIVED` → 去登记到货。
+- 到货登记成功：按权限提示去检测，使用接口返回的 `batchId`。
+- 质检复核合格：按权限提示去入库。
+- 成品批次生成：按权限提示去成品入库，使用新批次 `id`。
+- 销售订单：`PENDING_SHIPMENT` / `PARTIAL_SHIPPED` → 去发货。
+- 发货单：`SHIPPED` → 去售后 / 去追溯；追溯使用发货明细第一个成品批次号。
+- 工单已领料未完工：增加“追加领料”。
+- 目标页读取 query 并自动打开/筛选：
+  - `/procurement/arrivals?orderId=`
+  - `/warehouse/inbound?batchId=&type=material|finished`（兼容仅 `batchId` 的旧入口）
+  - `/sales/shipments?orderId=`
+  - `/sales/aftersales?shipmentId=`
+  - `/traceability/reverse?batchNo=`
+  - `/production/issues?workOrderId=`（原有能力）
+  - `/inspection/detect?batchId=`、`/inspection/review?batchId=`（原有能力）
+- 记录不存在、参数无效或状态已变化时给出明确提示。
+- 所有下一步按钮均按权限隐藏；未修改后端接口。
+
+### 涉及文件
+
+- `frontend/src/views/procurement/MaterialBatchList.vue`
+- `frontend/src/views/procurement/PurchaseOrderList.vue`
+- `frontend/src/views/procurement/ArrivalManage.vue`
+- `frontend/src/views/warehouse/InboundManage.vue`
+- `frontend/src/views/inspection/InspectionReview.vue`
+- `frontend/src/views/inspection/InspectionUpload.vue`
+- `frontend/src/views/production/FinishedInspection.vue`
+- `frontend/src/views/production/MaterialIssue.vue`
+- `frontend/src/views/production/WorkOrderList.vue`
+- `frontend/src/views/sales/SalesOrderList.vue`
+- `frontend/src/views/sales/ShipmentManage.vue`
+- `frontend/src/views/sales/AfterSalesManage.vue`
+- `frontend/src/views/traceability/ReverseTrace.vue`
+
+### 数据库与接口变更
+
+- 无数据库变更。
+- 无后端接口路径或响应结构变更；仅使用已有接口返回的 `batchId`、`shipmentId`、`items[].batchNo` 等字段。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `npm run build` | 通过 |
+| query 映射静态核对 | 13 个页面/目标页均已按 P0-2 表格接入 |
+| 入库批次类型区分 | 原材料入口传 `type=material`，成品入口传 `type=finished`；仅传 `batchId` 时保留兼容回退 |
+| 状态数据覆盖检查 | `material_batch`：待检 2、待复核 3、已入库 2、不合格 2；`purchase_order`：已取消 1、已完成 6；`sales_order`：待发货 1、已发货 1；`shipment`：已发货 1、已撤销 1；`finished_batch`：可售 4、待入库 2 |
+| 浏览器逐项点击 | **未执行** |
+
+### 遗留
+
+- 当前演示数据缺少 `SUBMITTED` / `PARTIAL_RECEIVED` 采购订单和 `QUALIFIED` 原材料批次，
+  “去登记到货/去入库”需在验收时先推进单据状态。
+- 浏览器逐项点击验收未执行；P0-1、P0-4 的人工验收项仍待完成。
+- 本次修改未提交 Git。
+
+---
+
+## 十六、当前遗留问题与建议（2026-11-26 汇总）
+
+### 遗留问题
+
+1. **P0-2 浏览器逐项点击未验收**：`FIX_PLAN.md` 中 P0-2 保持未勾选，需用 `admin` 账号按文档链路走一遍。
+2. **P0-1 人工验收未完成**：四角色菜单展示、无权限 URL 跳 `/403`、仓管员真实创建领料/退料并核对库存流水。
+3. **P0-4 浏览器视觉验收未完成**：打开记录 2（无检测关联）和记录 4（`detectionId=8`）的详情抽屉确认展示。
+4. **后端自动化测试仍为空**：`backend/src/test` 未建立，当前回归依赖编译、启动、接口实测和人工验收。
+5. **测试数据**：P0-3 测试产生的检测记录 13–16 保留在 `vision_detection_result`；批次 4 已恢复 `UNQUALIFIED`。
+6. **演示数据缺口**：当前没有 `SUBMITTED` / `PARTIAL_RECEIVED` 采购订单，也没有 `QUALIFIED` 原材料批次，验收“去登记到货/去入库”前需先推进单据状态。
+7. **多批次发货追溯限制**：发货单“去追溯”目前只取发货明细第一个成品批次号。
+8. **未提交 Git**：当前分支 `feature/lifecycle-and-ui` 同时包含 AI 检测和 P0 系列改动，提交前需按功能拆分。
+9. **迁移脚本只在当前本地库执行**：`2026-11-26_role-menu-fix.sql` 等脚本在其他环境需手动执行。
+
+### 建议
+
+1. 先用 `admin/admin123` 按 P0-2 验收链路逐项点击：采购订单 → 到货 → 检测 → 复核 → 入库 → 生产 → 成品质检 → 成品入库 → 销售 → 发货 → 售后 → 追溯。
+2. 再用 `purchaser`、`qc`、`warehouse` 分别验证菜单、权限隐藏和 403 跳转。
+3. 验收 P0-4 记录 2/4 详情抽屉，以及 P0-1 仓管员真实领料/退料和库存流水。
+4. 补充后端自动化测试，优先覆盖状态流转、权限校验和库存流水一致性。
+5. 验收通过后按功能拆分 Git 提交：AI 检测、P0-1、P0-4、P0-3、P0-2，避免混合提交。
+6. P0-5、P0-6 已完成（见第十七、十八节）；P1-1～P1-6 已完成（见第十九至二十四节）；下一步浏览器验收、系统测试与部署文档；演示前决定是否清理检测记录 13–16。
+
+---
+
+## 十七、2026-11-26 P0-5 编号生成修复
+
+对应 `docs/FIX_PLAN.md` 的 P0-5。
+
+### 修改内容
+
+- 新增 `sys_sequence` 表（`seq_key`、`seq_date`、`current_value`）。
+- 新增 `SysSequenceMapper`：
+  `INSERT ... ON DUPLICATE KEY UPDATE current_value = LAST_INSERT_ID(current_value + 1)`，
+  再读取 `LAST_INSERT_ID()`，在事务内原子取号。
+- `ArrivalServiceImpl.generateArrivalNo()` / `generateBatchNo()` 改用
+  `nextSequence("ARRIVAL")` / `nextSequence("BATCH")`，编号格式保持
+  “前缀 + yyyyMMdd + 3 位序号”，超过 999 自动变 4 位。
+- 新增迁移 `database/migrations/2026-11-26_sys-sequence.sql`，同步更新 `database/schema.sql`；
+  迁移会用当天已有旧单号的最大序号初始化，避免从 001 重开。
+- 修正文档描述：到货撤销实际是 `@TableLogic` 逻辑删除（`deleted=1`），不是物理删除；
+  旧编号逻辑按未删除记录数取号，才会复用已删除批次的号码。
+
+### 涉及文件
+
+- `backend/src/main/java/org/example/graduation/mapper/SysSequenceMapper.java`（新增）
+- `backend/src/main/java/org/example/graduation/service/impl/ArrivalServiceImpl.java`
+- `database/schema.sql`
+- `database/migrations/2026-11-26_sys-sequence.sql`（新增）
+- `docs/FIX_PLAN.md`
+- `docs/DEVELOPMENT_LOG.md`
+
+### 数据库与接口变更
+
+- 新增 `sys_sequence` 表；未修改现有表结构。
+- 接口路径和响应结构未变；到货号/批次号生成逻辑改为数据库序列。
+- 迁移已在当前本地库执行。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| 执行 `2026-11-26_sys-sequence.sql` | 通过，`ARRIVAL/BATCH` 当天序号初始化为 0 |
+| 同一天连续登记 A/B | `ARR-20261126-001/002`、`MB-20261126-001/002` |
+| 撤销 B 后再登记 C | `ARR-20261126-003`、`MB-20261126-003`；B 批次 `deleted=1`，未复用 002 |
+| 10 个并发到货 | `ARR/MB-20261126-004` 到 `013` 全部成功且唯一，`sys_sequence` 到达 13 |
+| 测试数据清理 | 临时采购订单/到货/批次已删除；当天序号已复位为 0 |
+
+### 遗留
+
+- 其他单号（工单、领料、质检、成品批次、销售订单、发货单、售后、基础档案编码）
+  仍使用旧逻辑，按文档留到后续逐步替换。
+- 本次并发测试通过同一采购订单的 `selectForUpdate` 串行化验证取号唯一，
+  未做多订单混合并发压力测试。
+- 临时采购订单号仍由旧逻辑生成，已随测试数据清理；采购订单号未纳入本次替换范围。
+
+---
+
+## 十八、2026-11-26 P0-6 工作台待办与权限过滤
+
+对应 `docs/FIX_PLAN.md` 的 P0-6。
+
+### 修改内容
+
+- 新增 `GET /api/statistics/todos`，按当前用户权限返回 6 类待办数量：
+  - 待检批次：`material_batch.inspection_status = PENDING_INSPECTION`
+  - 待复核批次：`PENDING_REVIEW`
+  - 待质检工单：`work_order.status = PENDING_QC`
+  - 待入库成品批次：`finished_batch.status = PENDING_INBOUND`
+  - 待发货销售订单：`PENDING_SHIPMENT` / `PARTIAL_SHIPPED`
+  - 待处理售后：`PENDING` / `PROCESSING` / `PENDING_ACCEPTANCE`
+- `DashboardView.vue`：
+  - 快捷入口按 `userStore.hasPermission()` 过滤。
+  - 新增待办卡片，显示数量；点击后携带 query 参数跳到对应列表。
+  - 工作台统计/待办接口失败时显示明确错误，不再静默显示“—”。
+- 列表页支持 query 状态：
+  - 批次列表：`inspectionStatus`
+  - 质检复核：`inspectionStatus`
+  - 工单列表：`status`
+  - 入库管理：`tab=finished`
+  - 销售订单/售后：`status`，支持逗号分隔多状态
+- `SalesServiceImpl` 的销售订单、售后列表支持逗号分隔多状态筛选，单状态查询保持兼容。
+
+### 涉及文件
+
+- `backend/src/main/java/org/example/graduation/vo/DashboardTodoVO.java`（新增）
+- `backend/src/main/java/org/example/graduation/controller/StatisticsController.java`
+- `backend/src/main/java/org/example/graduation/service/StatisticsService.java`
+- `backend/src/main/java/org/example/graduation/service/impl/StatisticsServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/service/impl/SalesServiceImpl.java`
+- `frontend/src/api/statistics.js`
+- `frontend/src/views/dashboard/DashboardView.vue`
+- `frontend/src/views/procurement/MaterialBatchList.vue`
+- `frontend/src/views/inspection/InspectionReview.vue`
+- `frontend/src/views/production/WorkOrderList.vue`
+- `frontend/src/views/warehouse/InboundManage.vue`
+- `frontend/src/views/sales/SalesOrderList.vue`
+- `frontend/src/views/sales/AfterSalesManage.vue`
+
+### 数据库与接口变更
+
+- 无数据库变更。
+- 新增 `GET /api/statistics/todos`。
+- 销售订单、售后列表仍使用原 `status` 参数，但支持逗号分隔多状态，单状态兼容。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| `npm run build` | 通过 |
+| `admin` 待办 | 6 类：待检 0、待复核 3、待质检 3、待入库 2、待发货 1、待售后 0 |
+| `purchaser` 待办 | 空 |
+| `qc` 待办 | 待检 0、待复核 3、待质检 3 |
+| `warehouse` 待办 | 待入库 2、待发货 1、待售后 0 |
+| 待办数量 vs 列表 total | 全部一致 |
+| 销售订单多状态筛选 | `PENDING_SHIPMENT,PARTIAL_SHIPPED` 返回 1 条 |
+| 售后多状态筛选 | `PENDING,PROCESSING,PENDING_ACCEPTANCE` 返回 0 条，与待办一致 |
+| 单状态筛选兼容 | `status=PENDING_SHIPMENT` 仍返回 1 条 |
+| 浏览器快捷入口/卡片下钻 | **未执行** |
+
+### 遗留
+
+- 四角色快捷入口展示、待办卡片点击下钻、列表自动筛选尚未在浏览器中人工验收。
+- 当前测试数据中待检批次和待处理售后为 0，演示前可按需准备对应状态数据。
+- 后端自动化测试仍为空。
+
+---
+
+## 十九、2026-11-26 P1-1 售后闭环
+
+对应 `docs/FIX_PLAN.md` 的 P1-1。
+
+### 修改内容
+
+- 数据库：
+  - `after_sales_record` 增加 `return_quantity`、`warehouse_id`、`accepted_quantity`、`created_by`。
+  - 新增 `after_sales_item`（售后明细，唯一键 `after_sales_id + finished_batch_id`）。
+- 后端：
+  - 创建售后必须选择 `SHIPPED` 发货单；退货批次必须在发货明细中；
+    退货数量不得超过“已发数量 - 已退数量”；已撤销发货单拒绝创建。
+  - 状态机：`PENDING → PROCESSING → PENDING_ACCEPTANCE → COMPLETED / CLOSED`；
+    禁止 `COMPLETED/CLOSED` 回退；最终状态必须填写验收结果，并为每条明细选择处置方式。
+  - `RESTOCK` 调用售后退货入库，写 `SALES_RETURN_IN` 流水并恢复可用库存；
+    `REPAIR` / `QUARANTINE` / `SCRAP` 写 `QUARANTINE` 审计流水，不恢复可用库存。
+  - 创建、处理、撤销均使用 `@Transactional`。
+  - 发货单明细返回 `returnedQuantity`、`returnableQuantity`，供售后创建页展示。
+- 前端：
+  - 新增售后：订单 → 已发货发货单 → 退货明细，显示已发/已退/可退数量并录入本次退货数量。
+  - 处理售后：只展示状态机允许的下一状态；最终状态填写验收结果和逐批次处置方式。
+  - 详情抽屉展示退货明细，可跳转发货单、成品批次（需 `production:qc` 权限）和反向追溯。
+
+### 涉及文件
+
+- `database/migrations/2026-11-26_aftersales-closed-loop.sql`（新增）
+- `database/schema.sql`
+- `backend/src/main/java/org/example/graduation/common/SalesStatus.java`
+- `backend/src/main/java/org/example/graduation/common/InventoryConstants.java`
+- `backend/src/main/java/org/example/graduation/entity/AfterSalesRecord.java`
+- `backend/src/main/java/org/example/graduation/entity/AfterSalesItem.java`（新增）
+- `backend/src/main/java/org/example/graduation/mapper/AfterSalesItemMapper.java`（新增）
+- `backend/src/main/java/org/example/graduation/dto/AfterSalesCreateDTO.java`
+- `backend/src/main/java/org/example/graduation/dto/AfterSalesProcessDTO.java`
+- `backend/src/main/java/org/example/graduation/dto/AfterSalesItemDTO.java`（新增）
+- `backend/src/main/java/org/example/graduation/dto/AfterSalesDispositionDTO.java`（新增）
+- `backend/src/main/java/org/example/graduation/vo/AfterSalesVO.java`
+- `backend/src/main/java/org/example/graduation/vo/AfterSalesItemVO.java`（新增）
+- `backend/src/main/java/org/example/graduation/vo/ShipmentItemVO.java`
+- `backend/src/main/java/org/example/graduation/service/InventoryService.java`
+- `backend/src/main/java/org/example/graduation/service/impl/InventoryServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/service/impl/SalesServiceImpl.java`
+- `frontend/src/views/sales/AfterSalesManage.vue`
+- `frontend/src/views/sales/ShipmentManage.vue`
+- `frontend/src/views/production/FinishedInspection.vue`
+- `frontend/src/utils/constants.js`
+- `docs/FIX_PLAN.md`
+- `docs/DEVELOPMENT_LOG.md`
+
+### 数据库与接口变更
+
+- 新增 `after_sales_item` 表；`after_sales_record` 增加 4 个字段；表总数 37。
+- 无新增 API 路径；扩展 `AfterSalesCreateDTO`、`AfterSalesProcessDTO` 的请求字段，
+  发货单明细 VO 增加 `returnedQuantity`、`returnableQuantity`。
+- 新增库存业务类型 `SALES_RETURN_IN`、`QUARANTINE`。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| `npm run build` | 通过 |
+| 执行 `2026-11-26_aftersales-closed-loop.sql` | 通过 |
+| 超退 6 / 可退 5 | 拒绝，400 |
+| 已撤销发货单创建售后 | 拒绝，400 |
+| 退货 2 件 → `COMPLETED` / `RESTOCK` | 库存 4→6；`SALES_RETURN_IN` 流水 2；`accepted_quantity=2` |
+| 退货 1 件 → `COMPLETED` / `SCRAP` | 库存保持 6；`QUARANTINE` 流水 1；`accepted_quantity=0` |
+| 发货单可退数量 | 退货 2 后显示已发 5、已退 2、可退 3 |
+| `COMPLETED → PROCESSING` | 拒绝，400 |
+| 二次超退 4 / 可退 3 | 拒绝，400 |
+
+### 演示数据
+
+- `AS-20261126-001`：退货 2 件，验收合格，`RESTOCK`，库存 4→6。
+- `AS-20261126-002`：退货 1 件，验收不合格，`SCRAP`，库存保持 6。
+- 两条记录已改为可展示的问题描述，保留用于演示售后闭环。
+
+### 遗留
+
+- 售后页面浏览器视觉验收未执行。
+- 退回仓库由后端按成品批次原库存仓库自动填充，前端不单独选择仓库。
+- 多批次退货时主记录 `finished_batch_id` 为空，详情按售后明细展示。
+- 成品批次跳转需要 `production:qc` 权限；无该权限的角色可使用反向追溯查看批次。
+- 后端自动化测试仍为空；本次修改未提交 Git。
+
+---
+
+## 二十、2026-11-26 P1-2 来料不合格处置落地
+
+对应 `docs/FIX_PLAN.md` 的 P1-2。
+
+### 修改内容
+
+- 数据库：
+  - `material_batch` 增加 `disposition` 摘要字段。
+  - 新增 `material_disposition` 明细表（唯一键 `batch_id`，记录处置数量、日期、原因、审批人）。
+  - 迁移旧处置值 `RETURN→RETURNED`、`ISOLATE→ISOLATED`、`SCRAP→SCRAPPED`、
+    `CONCESSION→CONCESSION_ACCEPTED`，并回填历史批次。
+- 后端：
+  - 复核不合格只接受 `RETURNED` / `ISOLATED` / `SCRAPPED` / `CONCESSION_ACCEPTED`。
+  - 退货/报废必须填写数量（0 < 数量 ≤ 批次数量）；隔离/让步接收按整批数量处理。
+  - 处置原因必填；让步接收审批人必填。
+  - 退货/隔离/报废分别将批次置为 `RETURNED` / `ISOLATED` / `SCRAPPED`，可用库存清零；
+    让步接收将批次置为 `QUALIFIED`，沿用原入库接口。
+  - 领料接口显式要求批次为 `STOCKED` / `DEPLETED`，不合格处置批次不能领料。
+  - 批次 VO 和追溯返回处置结果、数量、日期、原因、审批人。
+- 前端：
+  - 复核页按处置方式显示数量/日期/审批人/原因表单；让步接收可继续去入库。
+  - 批次列表新增“处置结果”列，详情显示处置信息。
+  - 正向追溯显示处置结果和复核记录中的处理方式。
+
+### 涉及文件
+
+- `database/migrations/2026-11-26_material-disposition.sql`（新增）
+- `database/schema.sql`
+- `backend/src/main/java/org/example/graduation/common/ProcurementStatus.java`
+- `backend/src/main/java/org/example/graduation/entity/MaterialBatch.java`
+- `backend/src/main/java/org/example/graduation/entity/MaterialDisposition.java`（新增）
+- `backend/src/main/java/org/example/graduation/mapper/MaterialDispositionMapper.java`（新增）
+- `backend/src/main/java/org/example/graduation/dto/InspectionReviewDTO.java`
+- `backend/src/main/java/org/example/graduation/vo/MaterialBatchVO.java`
+- `backend/src/main/java/org/example/graduation/service/impl/MaterialBatchServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/service/impl/InspectionServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/service/impl/WorkOrderServiceImpl.java`
+- `frontend/src/utils/constants.js`
+- `frontend/src/views/inspection/InspectionReview.vue`
+- `frontend/src/views/procurement/MaterialBatchList.vue`
+- `frontend/src/views/traceability/ForwardTrace.vue`
+- `docs/FIX_PLAN.md`
+- `docs/DEVELOPMENT_LOG.md`
+
+### 数据库与接口变更
+
+- 新增 `material_disposition` 表；`material_batch` 增加 `disposition` 字段；表总数 38。
+- 无新增 API 路径；扩展 `InspectionReviewDTO` 和 `MaterialBatchVO`。
+- 新增批次状态 `RETURNED`、`ISOLATED`、`SCRAPPED`。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| `npm run build` | 通过 |
+| 执行 `2026-11-26_material-disposition.sql` | 通过 |
+| 非法处置值 | 拒绝，400；批次保持 `PENDING_REVIEW` |
+| 处置数量 9999 / 批次 400 | 拒绝，400 |
+| 批次 7 退货 2000 | `RETURNED`，处置数量/原因正确 |
+| 批次 8 让步接收（审批人王主管） | `QUALIFIED` → 入库后 `STOCKED`，库存 5 |
+| 追溯批次 8 | 显示 `CONCESSION_ACCEPTED`、审批人、原因和复核记录 |
+| 从退货批次 7 领料 | 拒绝，400 “只有已入库的合格批次可以领料” |
+
+### 演示数据
+
+- 批次 7 `MB-20261125-001`：`RETURNED`，处置数量 2000，原因“外观破损，不符合验收标准”。
+- 批次 8 `MB-20261125-002`：`STOCKED`，处置 `CONCESSION_ACCEPTED`，审批人王主管，库存 5。
+- 批次 9 `MB-20261125-003`：保持 `PENDING_REVIEW`，用于演示非法值拒绝。
+- 历史批次 2/4 的处置明细原因为“历史数据迁移”。
+
+### 遗留
+
+- 退货/报废数量允许小于批次数量，但批次状态仍按处置结果终止；剩余数量未单独跟踪。
+- 退货/报废批次未入库，库存为 0；采购到货数量保持到货事实，处置数量在处置明细中记录。
+- 浏览器视觉验收未执行。
+- 后端自动化测试仍为空；本次修改未提交 Git。
+
+---
+
+## 二十一、2026-11-26 P1-3 返工/复检闭环
+
+对应 `docs/FIX_PLAN.md` 的 P1-3。
+
+### 修改内容
+
+- 数据库：
+  - `finished_inspection` 增加 `inspection_type`（FIRST/RECHECK）、`parent_inspection_id`、`recheck_quantity`。
+- 后端：
+  - 首次送检上限只统计 `FIRST` 记录；复检不占用首次送检上限。
+  - 复检必须关联原质检记录，数量不能超过该记录未结不合格数量。
+  - 复检合格结清父记录；复检不合格形成新的未结不合格池。
+  - 工单完成条件：首次送检覆盖完成数量，且所有质检记录的未结不合格数量为 0；
+    单条质检全部报废不会让整单完成。
+  - 工单合格数量汇总首次 + 复检合格；工单状态按完成条件重算。
+  - 新增 `GET /api/quality-dispositions`，支持 `workOrderId`、`inspectionId`、`keyword`。
+  - 工单详情返回处置记录和未结数量；质检 VO 返回类型、复检数量、已处置/未结。
+- 前端：
+  - `REWORKING` 工单的“复检”打开复检弹窗，默认带出未结数量，并显示已处置/剩余。
+  - 质检记录页增加类型、复检数量、未结列和处置历史弹窗。
+  - 工单详情增加“不合格处置”页签。
+
+### 涉及文件
+
+- `database/migrations/2026-11-26_finished-inspection-recheck.sql`（新增）
+- `database/schema.sql`
+- `backend/src/main/java/org/example/graduation/common/ProductionStatus.java`
+- `backend/src/main/java/org/example/graduation/entity/FinishedInspection.java`
+- `backend/src/main/java/org/example/graduation/dto/FinishedInspectionDTO.java`
+- `backend/src/main/java/org/example/graduation/vo/FinishedInspectionVO.java`
+- `backend/src/main/java/org/example/graduation/vo/WorkOrderVO.java`
+- `backend/src/main/java/org/example/graduation/vo/QualityDispositionVO.java`
+- `backend/src/main/java/org/example/graduation/service/WorkOrderService.java`
+- `backend/src/main/java/org/example/graduation/service/impl/WorkOrderServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/controller/WorkOrderController.java`
+- `frontend/src/api/production.js`
+- `frontend/src/utils/constants.js`
+- `frontend/src/views/production/FinishedInspection.vue`
+- `frontend/src/views/production/WorkOrderList.vue`
+- `docs/FIX_PLAN.md`
+- `docs/DEVELOPMENT_LOG.md`
+
+### 数据库与接口变更
+
+- `finished_inspection` 增加 3 个字段；表总数仍为 38。
+- 新增 `GET /api/quality-dispositions`；API 总数 100。
+- 工单详情、质检记录 VO 扩展复检/处置/未结字段。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| `npm run build` | 通过 |
+| 执行复检字段迁移 | 通过 |
+| `WO-20261126-101` 首次 100/90/10 | `REWORKING`，未结 10，合格 90 |
+| 复检数量 11 / 未结 10 | 拒绝，400 |
+| REWORK 处置 10 | 记录成功，工单仍 `REWORKING` |
+| 复检 10 件合格 | `COMPLETED`，合格 100，未结 0 |
+| `WO-20261126-102` 两次首次 50/45/5 | `REWORKING`，未结 10 |
+| 报废 A 5（B 仍有 5 未结） | 工单仍 `REWORKING`，未结 5，未误完成 |
+| 复检 B 5 件合格 | `COMPLETED`，合格 95，未结 0 |
+| 处置历史查询 | 返回 REWORK/SCRAP 记录 |
+
+### 演示数据
+
+- `WO-20261126-101`：首次 100/90/10，REWORK 10，复检 10 合格，已完成。
+- `WO-20261126-102`：两次首次 50/45/5，报废 5，复检 5 合格，已完成。
+- 两条工单为测试演示数据，未关联生产计划/进度/领料。
+
+### 遗留
+
+- 成品质检号仍使用旧的“记录数 + 1”生成逻辑，P0-5 未覆盖该单号。
+- 演示工单 101/102 为测试数据，演示前可决定保留或清理。
+- 浏览器视觉验收未执行。
+- 后端自动化测试仍为空；本次修改未提交 Git。
+
+---
+
+## 二十二、2026-11-26 P1-4 工单终止/短产与取消退料
+
+对应 `docs/FIX_PLAN.md` 的 P1-4。
+
+### 修改内容
+
+- 数据库：
+  - `work_order` 增加 `terminated_quantity`、`terminate_reason`、`terminated_at`；
+  - 新增工单状态 `TERMINATED`。
+- 后端：
+  - 新增 `POST /work-orders/{id}/terminate`，允许 `IN_PROGRESS` / `PENDING_QC` / `REWORKING`；
+    终止原因必填，实际完成数量不能小于已报工数量且不能超过计划数量。
+  - 已生成成品批次、已有质检合格数量或存在未结不合格数量时拒绝终止。
+  - 终止时自动退回全部净领料，写 `MATERIAL_RETURN` 流水，领料单置为 `RETURNED`。
+  - 待生产工单取消时同样自动退回净领料；存在成品批次或质检记录时拒绝取消。
+  - 计划取消允许 `DRAFT` / `RELEASED` / `IN_PROGRESS`，但下属工单只能是待生产/已取消/已终止；
+    存在净领料的待生产工单拒绝计划取消；取消时级联取消待生产工单。
+  - 计划 `adjust` 后调用 `syncPlanStatus`。
+- 前端：
+  - 工单状态增加“已终止”和对应页签。
+  - 生产中的工单增加“终止”操作，弹窗填写实际完成数量、展示净领料、填写终止原因。
+  - 工单详情展示终止作废数量、净领料、终止原因和时间。
+
+### 涉及文件
+
+- `database/migrations/2026-11-26_work-order-terminate.sql`（新增）
+- `database/schema.sql`
+- `backend/src/main/java/org/example/graduation/common/ProductionStatus.java`
+- `backend/src/main/java/org/example/graduation/entity/WorkOrder.java`
+- `backend/src/main/java/org/example/graduation/vo/WorkOrderVO.java`
+- `backend/src/main/java/org/example/graduation/dto/WorkOrderTerminateDTO.java`（新增）
+- `backend/src/main/java/org/example/graduation/service/WorkOrderService.java`
+- `backend/src/main/java/org/example/graduation/service/impl/WorkOrderServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/controller/WorkOrderController.java`
+- `backend/src/main/java/org/example/graduation/service/impl/ProductionPlanServiceImpl.java`
+- `frontend/src/api/production.js`
+- `frontend/src/utils/constants.js`
+- `frontend/src/views/production/WorkOrderList.vue`
+- `docs/FIX_PLAN.md`
+- `docs/DEVELOPMENT_LOG.md`
+
+### 数据库与接口变更
+
+- `work_order` 增加 3 个字段；表总数仍为 38。
+- 新增 `POST /work-orders/{id}/terminate`；API 总数 101。
+- 新增工单状态 `TERMINATED`。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| `npm run build` | 通过 |
+| 执行工单终止字段迁移 | 通过 |
+| `WO-20261023-001` 报工 95/100 | 完成 95，状态 `IN_PROGRESS` |
+| 领料 50 米 | 净领料 50 |
+| 终止工单（实际 95） | `TERMINATED`，作废 5，净领料 0 |
+| 库存回补 | 批次 1 回补 24 米、批次 3 回补 26 米 |
+| 库存流水 | `MATERIAL_RETURN` 24 + 26 米 |
+| 计划 `PP-20261126-001` 下达两个 50 件工单 | 两个工单待生产 |
+| 计划 adjust 到 120 | 状态 `RELEASED` |
+| 对其中一个工单领料 10 米后取消计划 | 拒绝，提示存在净领料 |
+| 退料 10 米后取消计划 | 成功，计划 `CANCELLED`，两个工单同步 `CANCELLED` |
+
+### 演示数据
+
+- `WO-20261023-001`：已终止，完成 95、作废 5、净领料 0。
+- `PP-20261126-001`：已取消，下属 `WO-20261126-003/004` 已取消。
+- 以上为 P1-4 测试演示数据，可按需清理。
+
+### 遗留
+
+- 终止按“净领料全部退回”处理，系统未按件跟踪实际材料消耗；
+  已产生质检合格数量或成品批次时禁止终止。
+- 浏览器视觉验收未执行。
+- 后端自动化测试仍为空；本次修改未提交 Git。
+
+---
+
+## 二十三、2026-11-26 P1-5 详情页枢纽与追溯增强
+
+对应 `docs/FIX_PLAN.md` 的 P1-5。
+
+### 修改内容
+
+- 后端新增追溯接口：
+  - `GET /api/traceability/orders/{orderNo}`
+  - `GET /api/traceability/shipments/{shipmentNo}`
+  - `GET /api/traceability/after-sales/{recordNo}`
+- 前端新增 `/traceability/detail` 通用追溯页，按 `type + no` 查询。
+- `ForwardTrace` / `ReverseTrace` 支持 query 自动搜索，并补充：
+  - 正向：到货登记、领料明细、生产进度、工单/成品批次跳转。
+  - 反向：到货单/到货日期、领料明细、生产进度、发货单/销售订单/售后单跳转。
+  - 空节点使用“暂无记录”/`el-empty`。
+- 业务列表增加追溯入口：
+  - 原材料批次 → 正向追溯
+  - 销售订单 → 订单追溯
+  - 发货单 → 发货单追溯
+  - 售后单 → 售后单追溯
+  - 成品批次 → 反向追溯
+  - 工单详情 → 成品批次反向追溯 / 原材料正向追溯
+- 相关列表支持 `keyword` query，追溯节点可跳回带筛选的原单据列表。
+
+### 涉及文件
+
+- `backend/src/main/java/org/example/graduation/service/TraceabilityService.java`
+- `backend/src/main/java/org/example/graduation/service/impl/TraceabilityServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/controller/TraceabilityController.java`
+- `frontend/src/api/traceability.js`
+- `frontend/src/router/index.js`
+- `frontend/src/views/traceability/ForwardTrace.vue`
+- `frontend/src/views/traceability/ReverseTrace.vue`
+- `frontend/src/views/traceability/TraceDetailView.vue`（新增）
+- `frontend/src/views/procurement/MaterialBatchList.vue`
+- `frontend/src/views/production/WorkOrderList.vue`
+- `frontend/src/views/production/FinishedInspection.vue`
+- `frontend/src/views/sales/SalesOrderList.vue`
+- `frontend/src/views/sales/ShipmentManage.vue`
+- `frontend/src/views/sales/AfterSalesManage.vue`
+- `docs/FIX_PLAN.md`
+- `docs/DEVELOPMENT_LOG.md`
+
+### 数据库与接口变更
+
+- 无数据库变更；表总数 38。
+- 新增 3 个追溯接口；API 总数 104。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| `npm run build` | 通过 |
+| `GET /traceability/orders/SO-20261022-001` | 200，返回订单、明细、发货、成品批次、售后 |
+| `GET /traceability/shipments/SH-20261022-001` | 200，返回发货单、订单、明细、成品批次、售后 |
+| `GET /traceability/after-sales/AS-20261126-001` | 200，返回售后单、订单、发货单、明细、成品批次 |
+| `GET /traceability/material-batches/MB-...` | 200，包含到货、领料、工单、成品/销售/售后 |
+| `GET /traceability/finished-batches/FB-...` | 200，包含工单、原材料、发货/销售/售后 |
+
+### 说明与遗留
+
+- 未单独新建三个详情页，沿用现有详情抽屉并增加追溯入口；
+  追溯节点跳转到带 `keyword` 筛选的原单据列表。
+- 浏览器视觉验收未执行。
+- 后端自动化测试仍为空；本次修改未提交 Git。
+
+---
+
+## 二十四、2026-11-26 P1-6 状态与统计统一
+
+对应 `docs/FIX_PLAN.md` 的 P1-6。
+
+### 修改内容
+
+- 销售订单：
+  - `SalesStatus` 增加 `ORDER_COMPLETED`。
+  - 新增 `POST /sales-orders/{id}/complete`，仅 `SHIPPED` 订单可确认完成。
+  - 已完成订单不能撤销发货；前端已发货订单增加“确认完成”操作。
+- 状态常量：
+  - 领料单状态统一使用 `ISSUED` / `PARTIALLY_RETURNED` / `RETURNED` 常量，前后端一致。
+  - 发货单状态统一使用 `SHIPPED` / `CANCELLED` 常量。
+- 批次质量状态：
+  - `material_batch` 增加独立的 `quality_status`，不再被 `STOCKED` 等流转状态覆盖。
+  - 迁移脚本按最新复核结论回填历史数据。
+  - 批次列表增加“质量状态”列，详情/追溯展示质量状态。
+- 统计：
+  - 合格率改为按批次最新有效复核结论计算，返回分子/分母和公式口径。
+  - `ON_HOLD` 单独统计，不计入合格率。
+  - 增加批次质量状态分布、批次流转状态分布、缺陷类别分布。
+  - 增加到货单数、工单完成/返工中/已终止、返工数量、报废数量。
+  - `GET /statistics/quality` 支持 `startDate`/`endDate`，前端增加日期范围筛选。
+
+### 涉及文件
+
+- `database/migrations/2026-11-26_material-batch-quality-status.sql`（新增）
+- `database/schema.sql`
+- `backend/src/main/java/org/example/graduation/common/SalesStatus.java`
+- `backend/src/main/java/org/example/graduation/entity/MaterialBatch.java`
+- `backend/src/main/java/org/example/graduation/vo/MaterialBatchVO.java`
+- `backend/src/main/java/org/example/graduation/service/impl/MaterialBatchServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/service/impl/InspectionServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/service/impl/WorkOrderServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/service/SalesService.java`
+- `backend/src/main/java/org/example/graduation/service/impl/SalesServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/controller/SalesController.java`
+- `backend/src/main/java/org/example/graduation/service/StatisticsService.java`
+- `backend/src/main/java/org/example/graduation/service/impl/StatisticsServiceImpl.java`
+- `backend/src/main/java/org/example/graduation/controller/StatisticsController.java`
+- `frontend/src/api/sales.js`
+- `frontend/src/api/statistics.js`
+- `frontend/src/utils/constants.js`
+- `frontend/src/views/sales/SalesOrderList.vue`
+- `frontend/src/views/sales/ShipmentManage.vue`
+- `frontend/src/views/production/MaterialIssue.vue`
+- `frontend/src/views/procurement/MaterialBatchList.vue`
+- `frontend/src/views/traceability/ForwardTrace.vue`
+- `frontend/src/views/traceability/StatisticsView.vue`
+- `docs/FIX_PLAN.md`
+- `docs/DEVELOPMENT_LOG.md`
+
+### 数据库与接口变更
+
+- `material_batch` 增加 `quality_status` 字段；表总数仍为 38。
+- 新增 `POST /sales-orders/{id}/complete`；API 总数 105。
+- `GET /statistics/quality` 增加 `startDate`、`endDate` 参数。
+
+### 实际执行的测试
+
+| 测试 | 结果 |
+|---|---|
+| `mvn -DskipTests compile` | 通过 |
+| `npm run build` | 通过 |
+| 执行质量状态迁移 | 通过，历史批次按最新复核结论回填 |
+| 销售订单 1 确认完成 | `COMPLETED` |
+| 已完成订单撤销发货 | 拒绝（该发货单还有售后记录；完成订单检查已实现） |
+| 质量统计（全量） | 合格率 33.33%（2/6）；QUALIFIED 2、UNQUALIFIED 4 |
+| 缺陷类别分布 | stain 6、cut 6 |
+| 到货/工单/处置统计 | 到货 9；工单完成 6、终止 1；返工 11、报废 5 |
+| 日期筛选 2026-11-26 | 0 合格 / 2 不合格，合格率 0% |
+| 批次列表质量状态 | 批次 8 为 `STOCKED`，质量仍为 `UNQUALIFIED`（让步接收） |
+
+### 遗留
+
+- 工单完成/返工中/已终止数量未按日期过滤，为当前全量。
+- 缺陷类别统计使用日期范围内所有成功检测记录，不做批次去重。
+- `ON_HOLD` 当前无测试数据，仅代码路径覆盖。
+- 浏览器视觉验收未执行。
+- 后端自动化测试仍为空；本次修改未提交 Git。
+
+---
+
+## 二十五、2026-11-26 P2 未实施项与已知限制
+
+`FIX_PLAN.md` 的 P2 属于数据一致性与模型加固，计划中明确“时间不够时可作为论文已知限制”。
+截至本次收尾，P2 未实施，记录如下：
+
+1. **并发锁与幂等**：部分关键路径已使用 `SELECT ... FOR UPDATE`（采购订单/明细、库存、工单），
+   但发货、退料、撤销等尚未统一加锁和幂等键，快速重复提交仍可能产生重复单据。
+2. **外键/唯一键/CHECK**：核心关联仍主要依赖应用层校验，未补数据库外键、复合唯一键和数量
+   `CHECK >= 0`；非法数据仍可能绕过应用写入。
+3. **仓库维度与单位**：库存余额带 `warehouse_id`，但业务流程大多按单仓推进；
+   单位仍来自批次/明细的自由文本，未强制从物料/SKU 主数据继承。
+4. **库存来源统一**：`inventory` 是余额来源，`material_batch.available_quantity` 仍是冗余字段；
+   库存调整已有上下限校验，但未改为视图/触发器同步。
+5. **检测框明细**：检测框仍保存在 `vision_detection_result.detections_json`，未拆 `detection_box`
+   明细表，按类别/置信度的复杂统计需解析 JSON。
+6. **审计字段**：部分单据缺少 `created_by`、`cancelled_by/cancelled_at`；
+   操作日志的 `object_type/object_id` 未覆盖所有业务对象。
+7. **编号生成**：仅到货号、原材料批次号使用 `sys_sequence`；
+   工单、领料、成品质检、成品批次、销售订单、发货单、售后单等仍使用“记录数 + 1”。
+8. **取消原因**：部分取消/撤销操作缺少独立的 `cancel_reason`、操作人和时间字段。
+
+建议：答辩前优先补 P2-1（关键单据幂等/锁）和 P2-2（核心唯一键），其余作为已知限制说明。
+
+---
+
+## 二十六、2026-11-26 Playwright 浏览器自动化验收
+
+### 工具与环境
+
+- 使用 `playwright-core`，安装在项目外的临时目录：
+  `C:\Users\18726\AppData\Local\Temp\pw-acceptance`
+- 使用系统 Chrome（`C:\Program Files\Google\Chrome\Application\chrome.exe`）无头模式，未修改项目 `package.json` 或依赖。
+- 后端、前端、视觉服务均为本地启动，验收结束后已停止。
+
+### 结果
+
+- 主验收脚本：**126 项通过 / 0 失败 / 0 页面错误**
+- P0-4 证据补充：**6 项通过**
+- P0-6 快捷入口/待办补充：**29 项通过**
+- 合计：**161 项通过，0 失败，0 页面错误**
+
+### 覆盖范围
+
+- 四角色菜单分组和菜单项：
+  - `admin` 全部菜单
+  - `purchaser` 基础档案、采购、质检记录、追溯，不含生产/销售
+  - `qc` 基础档案、采购批次、来料质检、生产、库存查询，不含销售
+  - `warehouse` 基础档案、采购批次、领料、仓储、销售、追溯，不含来料质检
+- `purchaser` 直接访问 `/production/plans` → `/403`
+- 工作台：
+  - 四角色快捷入口数量/内容
+  - 待办卡片数量：admin 6、purchaser 0、qc 3、warehouse 3
+  - 待复核/待发货卡片下钻 URL 和筛选
+- P0-4：
+  - 质检记录列表“检测图”列
+  - 记录 2 显示“未关联机器视觉检测/图片”
+  - 记录 4 显示检测完成、cut 缺陷和标注图
+- P1 页面：
+  - 原材料批次质量状态/处置结果
+  - 质检复核不合格处置表单（退货数量/日期/原因）
+  - 已终止工单详情（作废数量/净领料/终止原因）
+  - 成品质检、销售订单、发货单、售后详情
+  - 订单/发货单/售后单追溯页
+  - 正向追溯（到货/领料/生产进度/售后）
+  - 反向追溯（工单/领料/生产进度/原材料/售后）
+  - 统计分析（合格率、质量/流转状态、缺陷类别、到货/工单/返工/报废）
+
+### 截图与结果文件
+
+- 截图目录：`C:\Users\18726\AppData\Local\Temp\pw-acceptance\shots\`
+- 主结果：`C:\Users\18726\AppData\Local\Temp\pw-acceptance\result.json`
+- P0-4 结果：`C:\Users\18726\AppData\Local\Temp\pw-acceptance\p04-result.json`
+
+主要截图：
+- `dashboard-admin.png`
+- `403-purchaser.png`
+- `material-batches.png`
+- `inspection-review-disposition.png`
+- `p04-record2.png`、`p04-record4.png`
+- `work-order-detail.png`
+- `finished-inspection.png`
+- `sales-orders.png`、`shipments.png`、`after-sales-detail.png`
+- `trace-order.png`、`trace-shipment.png`、`trace-after-sales.png`
+- `forward-trace.png`、`reverse-trace.png`
+- `statistics.png`
+
+### 未覆盖
+
+- 所有会写数据的提交操作：新增/编辑/删除、提交订单、登记到货、检测、复核、入库、领料/退料、报工、成品质检、生成批次、发货、售后处理、终止等。
+- P0-2 完整“点击创建并自动带出上一步单据”的链路，仅验证页面和链接存在。
+- 视觉服务停止/恢复、真实模型检测在浏览器内的完整交互（已做接口级验证）。
+- 移动端/响应式布局。
+
+---
+
+## 二十七、2026-11-26 Playwright 写操作验收
+
+### 工具与环境
+
+- 继续使用临时目录中的 `playwright-core` + 系统 Chrome 无头模式。
+- 后端、前端、视觉服务本地启动，验收结束后已停止。
+- 验收前已备份数据库：
+  `C:\Users\18726\AppData\Local\Temp\graduation_db_before_write_acceptance_20261126.sql`
+
+### 结果
+
+- 采购→到货→检测→复核→入库：**9 项通过 / 0 失败**
+- 生产计划→工单→领料→报工→成品质检→成品批次→成品入库：**12 项通过 / 0 失败**
+- 销售订单→发货→售后→追溯：**12 项通过 / 0 失败**
+- 销售订单确认完成：**1 项通过**
+- 合计：**34 项通过，0 失败，0 页面错误**
+
+### 本次完整主链路
+
+`PO-20261126-001 → ARR-20261126-001 → MB-20261126-001 → PP-20261126-002 → WO-20261126-005 → MI-20261126-003 → FB-20261126-001 → SO-20261126-001 → SH-20261126-001 → AS-20261126-003`
+
+### 数据库核对
+
+| 对象 | 结果 |
+|---|---|
+| 采购订单 | `PO-20261126-001`：`COMPLETED` |
+| 原材料批次 | `MB-20261126-001`：生命周期 `DEPLETED`，质量 `QUALIFIED`，可用 0（10 米已领用） |
+| 生产计划 | `PP-20261126-002`：`COMPLETED` |
+| 生产工单 | `WO-20261126-005`：`COMPLETED`，完成 10，合格 10 |
+| 领料单 | `MI-20261126-003`：`ISSUED`，领料 10 米 |
+| 成品批次 | `FB-20261126-001`：`AVAILABLE`，数量 10 |
+| 销售订单 | `SO-20261126-001`：`COMPLETED` |
+| 发货单 | `SH-20261126-001`：`SHIPPED`，发货 10 |
+| 售后单 | `AS-20261126-003`：`COMPLETED`，退货 1，验收 1 |
+| 成品库存 | 10 发出后退回 1，可用 1 |
+| 库存流水 | `MATERIAL_ISSUE 10` → `SALES_OUTBOUND 10` → `SALES_RETURN_IN 1` |
+
+### 验收中发现并修复的问题
+
+- 工单列表的“追加领料”操作原来排在“开始生产/报工”之前，导致有领料后主按钮变成“追加领料”，
+  “开始生产/报工”被收进“更多”。
+- 已将“追加领料”调整到开始生产/报工/质检之后，保证主操作顺序符合业务阶段。
+- 修改文件：`frontend/src/views/production/WorkOrderList.vue`。
+
+### 截图
+
+- `C:\Users\18726\AppData\Local\Temp\pw-acceptance\shots\write-01-purchase-order-created.png`
+- `write-02-arrival-created.png`
+- `write-03-detection-result.png`
+- `write-04-review-qualified.png`
+- `write-05-material-inbound.png`
+- `write-06-plan-created.png`、`write-07-plan-released.png`
+- `write-08-material-issue.png`、`write-09-progress.png`
+- `write-10-finished-inspection.png`、`write-11-finished-batch.png`、`write-12-finished-inbound.png`
+- `write-13-sales-order.png`、`write-14-shipment.png`
+- `write-15-aftersales-created.png`、`write-16-aftersales-completed.png`
+- `write-17-trace-order.png`、`write-18-sales-completed.png`
+
+### 未覆盖
+
+- 原材料退料（工单退料）UI 写操作：本次做了领料和售后退货，未在 UI 中执行生产退料；
+  接口级退料已在 P1-4 验证。
+- 非法/重复提交的 UI 表单校验：本次走的是正常主链路；超量、撤销、状态回退已在接口级验证。
+- 四种角色分别执行写操作：本次写操作使用 `admin`，角色菜单/403 已用四角色验收。
+- 移动端/响应式布局。
+
+---
+
+## 二十八、2026-11-26 P0-2“下一步”按钮逐项校验
+
+### 结果
+
+- **22 项通过 / 0 失败 / 0 页面错误**
+- `FIX_PLAN.md` 中 P0-2 已勾选完成。
+
+### 校验项
+
+| 来源 | 按钮 | 结果 |
+|---|---|---|
+| 采购订单 `PO-20261126-002` | 去登记到货 | URL 带 `orderId=11`，到货弹窗自动带出订单 |
+| 到货成功提示 | 去检测 | URL 带 `batchId=25`，检测页自动选中 `MB-20261126-003` |
+| 原材料批次 | 去检测 | URL 带批次 ID，检测页自动选中批次 |
+| 原材料批次 `MB-20261125-003` | 去复核 | URL 带 `batchId=9`，复核抽屉自动打开该批次 |
+| 复核成功提示（`MB-20261126-002`） | 去入库 | URL 带 `batchId=24&type=material`，入库弹窗自动带出批次 |
+| 原材料批次（QUALIFIED） | 去入库 | URL 带批次 ID，入库弹窗自动带出批次 |
+| 销售订单 `SO-20261126-002` | 去发货 | URL 带 `orderId=4`，发货弹窗自动带出订单 |
+| 发货单 `SH-20261126-001` | 去售后 | URL 带 `shipmentId=3`，售后弹窗自动带出发货单 |
+| 发货单 `SH-20261126-001` | 去追溯 | URL 带 `batchNo=FB-20261126-001`，追溯页显示成品批次 |
+| 工单 `WO-20261126-006` | 追加领料 | “更多”菜单进入，URL 带 `workOrderId=18`，领料弹窗自动带出工单 |
+| 成品质检生成批次 | 去入库 | 写操作验收已通过：`FB-20261126-001` → 成品入库成功 |
+
+### 截图
+
+- `C:/Users/18726/AppData/Local/Temp/pw-acceptance/shots/next-01-arrival-from-po.png`
+- `next-02-detect-from-arrival.png`
+- `next-03-review-from-batch.png`
+- `next-04-inbound-from-review.png`
+- `next-05-shipment-from-order.png`
+- `next-06-aftersales-from-shipment.png`
+- `next-07-trace-from-shipment.png`
+- `next-08-issue-from-workorder.png`
+
+### 说明
+
+- 本轮未修改业务代码，只做浏览器校验。
+- 校验新增的数据保留作演示：到货批次 `MB-20261126-003`、合格批次 `MB-20261126-002`、
+  销售订单 `SO-20261126-002`、计划 `PP-20261126-003`、工单 `WO-20261126-006`、领料 `MI-20261126-004`。
+- 验收结束后后端、前端、视觉服务均已停止。
